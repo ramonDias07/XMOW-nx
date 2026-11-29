@@ -45,6 +45,8 @@ estimativa):
 Há mais calor e gasto de bateria só enquanto um boost está ativo (nas lutas, sobre um perfil de 1428, a CPU ficou em boost
 25-33 % do tempo). O build sem boost continua disponível para quem prefere os clocks intocados.
 
+Observação: as configurações do BOOST ficam no `xmow.toml` do zip do boost. Se você copiar só o novo `XMOW.nro` por cima de uma instalação antiga e mantiver o seu `xmow.toml` antigo, o CPU BOOST fica em OFF (o GPU BOOST já vem ligado por padrão). Para ter os dois, use o `xmow.toml` do zip do boost, ou ligue o CPU BOOST no menu rápido (UP TO 1785) e salve. Uma instalação completa a partir do zip do boost não precisa de nada a mais.
+
 > **Aviso de overclock:** o build BOOST sobe os clocks de CPU e GPU enquanto é preciso. Todos os tetos estão dentro das
 > tabelas de clock do próprio console (1785 MHz de CPU é o clock de boost do sistema; 768 MHz de GPU é o clock do dock), e
 > o port devolve o clock quando o boost termina e quando o jogo fecha. Mesmo assim, clocks mais altos significam mais calor
@@ -199,6 +201,8 @@ the slow frames (over 40 ms) gone (1428 profile: 9.7 % -> 3.9 %; stock: 17.6 % -
 17.2 -> 19.9 fps; stock: 16.5 -> 18.3 fps), so heavy fights and big effects recover faster; average fps +3-4 % (it was
 already close to 30). Extra heat and battery use only while a boost is active (the CPU boost was on 25-33 % of the time in
 fights on top of a 1428 profile). The build without boost stays available for anyone who prefers the clocks untouched.
+
+Note: the BOOST settings live in the xmow.toml of the boost zip. If you copy only the new XMOW.nro over an older install and keep your old xmow.toml, the CPU BOOST stays OFF (the GPU BOOST is on by default). To get both, use the xmow.toml from the boost zip, or turn CPU BOOST on in the quick menu (UP TO 1785) and save. A full install from the boost zip needs nothing extra.
 
 > **Overclock notice:** the BOOST build raises the CPU and GPU clocks while needed. All ceilings are within the console's
 > own clock tables (1785 MHz CPU = the system's boost clock, 768 MHz GPU = the docked clock), and the clocks are given back
