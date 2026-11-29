@@ -13,6 +13,11 @@ partir dos shaders traduzidos do próprio jogo.
 
 [Instalar](#instalar) · [Reportar bugs](#reportar-bugs) · [Estado atual](docs/estado.md) · [Como compilar](docs/build.md) · [Capturas](#capturas-no-switch) · [Referências](docs/referencias.md) · [English overview](#english-overview)
 
+## Vídeos no Switch físico (0.1.34s)
+
+- [Gameplay 1](docs/videos/xmow-gameplay-1.mp4)
+- [Gameplay 2](docs/videos/xmow-gameplay-2.mp4)
+
 ## Instalar
 
 Na [release v0.1.34s](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s) há dois arquivos:
@@ -176,6 +181,8 @@ Veja de onde veio cada parte e o que é deste port em [Referências](docs/refere
 **XMOW-nx** is an unofficial Nintendo Switch homebrew port of **X-Men Origins: Wolverine – Uncaged Edition** from
 Xbox 360. It uses ReXGlue for static recompilation and the app layer and Deko3D renderer of
 [gears2-nx](https://github.com/VasilkovND/gears2-nx).
+
+**Videos on a physical Switch (0.1.34s):** [gameplay 1](docs/videos/xmow-gameplay-1.mp4), [gameplay 2](docs/videos/xmow-gameplay-2.mp4).
 
 **Install (release v0.1.34s: ready NRO + Windows installer, no building, no Python):** the
 [release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s) has `XMOW-nx-v0.1.34s.zip` (NRO, `xmow.toml`,
