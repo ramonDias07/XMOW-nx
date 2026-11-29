@@ -510,7 +510,19 @@ double PctEntre(const std::array<uint32_t, 801>& hist, uint64_t n, double lo, do
   return double(s) * 100.0 / double(n);
 }
 
+// 0.1.34h: the console's system tick (armGetSystemTick, the clock rex_pilhas.bin samples carry) in every step's
+// start / measure / end line, so an offline analysis can cut the stack samples by window. 0 on the PC build.
+uint64_t TickSistema() {
+#if defined(__SWITCH__)
+  return armGetSystemTick();
+#else
+  return 0;
+#endif
+}
+
 void EmpezarMedida(Corrida& c, Clock::time_point ahora) {
+  REXLOG_WARN("[xmow bench] test {} step {}/{} {} measure start (system tick {})", c.p.id, c.paso + 1,
+              c.p.pasos.size(), c.p.pasos[c.paso].etiqueta, TickSistema());
   CortarVentanas();  // the reports close here: their cut report is the settle
   c.fase = Fase::kMedir;
   c.t_fase = c.t_medir = ahora;
@@ -604,10 +616,12 @@ void TerminarMedida(Corrida& c, Clock::time_point ahora) {
   }
   m.invalida = c.invalida;
   m.motivo = c.motivo;
-  REXLOG_WARN("[xmow bench] test {} step {}/{} {} end{}: {:.1f} s, {} frames, {:.2f} fps, frame ms avg {:.2f} p95 {:.2f} "
-              "p99 {:.2f} max {:.1f}, near 16.7/33.3/50 ms {:.0f}/{:.0f}/{:.0f} %; GPU busy {:.2f} ms/frame, scene "
-              "{:.2f} ms/frame{}; {:.0f} draws/frame; CPU ms/frame: {} (GPU ring {:.2f}, all threads {:.2f}); {}{}",
-              c.p.id, c.paso + 1, c.p.pasos.size(), m.etiqueta, m.invalida ? " INVALID (" + m.motivo + ")" : "",
+  REXLOG_WARN("[xmow bench] test {} step {}/{} {} end (system tick {}){}: {:.1f} s, {} frames, {:.2f} fps, frame ms "
+              "avg {:.2f} p95 {:.2f} p99 {:.2f} max {:.1f}, near 16.7/33.3/50 ms {:.0f}/{:.0f}/{:.0f} %; GPU busy {:.2f} "
+              "ms/frame, scene {:.2f} ms/frame{}; {:.0f} draws/frame; CPU ms/frame: {} (GPU ring {:.2f}, all threads "
+              "{:.2f}); {}{}",
+              c.p.id, c.paso + 1, c.p.pasos.size(), m.etiqueta, TickSistema(),
+              m.invalida ? " INVALID (" + m.motivo + ")" : "",
               m.segundos, m.quadros, m.fps, m.ms, m.p95, m.p99, m.max_ms, m.pct16, m.pct33, m.pct50, m.gpu_ms,
               m.escena_ms, m.gpu ? "" : " (no GPU works read back)", m.draws,
               texto_hilos.empty() ? std::string("unknown") : texto_hilos, m.anillo_ms, m.total_cpu_ms, EstadoConsola(),
@@ -639,8 +653,8 @@ void EmpezarPaso(Corrida& c, Clock::time_point ahora) {
     Terminar(false, fallo);
     return;
   }
-  REXLOG_WARN("[xmow bench] test {} step {}/{} {} start (settle {:.0f} s, then {})", c.p.id, c.paso + 1, c.p.pasos.size(),
-              paso.etiqueta, c.p.asentar_s,
+  REXLOG_WARN("[xmow bench] test {} step {}/{} {} start (system tick {}; settle {:.0f} s, then {})", c.p.id, c.paso + 1,
+              c.p.pasos.size(), paso.etiqueta, TickSistema(), c.p.asentar_s,
               c.p.ventana_quadros ? fmt::format("{} frames", c.p.ventana_quadros) : fmt::format("{:.0f} s", c.p.ventana_s));
   CortarVentanas();
   c.fase = Fase::kAsentar;

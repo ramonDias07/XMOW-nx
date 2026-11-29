@@ -32,6 +32,8 @@ constexpr SettingChoice kTextureMb[] = {{"384", "384 MB"}, {"512", "512 MB"}, {"
 constexpr SettingChoice kGeometryMb[] = {{"0", "OFF"}, {"32", "32 MB"}, {"64", "64 MB"}, {"96", "96 MB"}};
 constexpr SettingChoice kIoCache[] = {{"0", "OFF"}, {"32", "32MB"}, {"64", "64MB"}, {"128", "128MB"}};
 constexpr SettingChoice kAudioQueue[] = {{"6", "6"}, {"8", "8"}, {"10", "10"}, {"12", "12"}, {"14", "14"}, {"16", "16"}};
+// 0.1.34q (xmow_espera_multipla_aviso, SDK threading_posix.cpp WaitMultiple): the audio thread's wait on its semaphores.
+constexpr SettingChoice kAudioWait[] = {{"true", "SIGNALED"}, {"false", "POLLING"}};
 constexpr SettingChoice kRumble[] = {{"0.25", "25%"}, {"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}};
 // xmow_vblank_hz: 60 = the video mode's refresh (the game locks to 30 fps), 120 = the game can reach 60 fps.
 constexpr SettingChoice kFrameRate[] = {{"60", "30 (ORIGINAL)"}, {"120", "UP TO 60 (EXPERIMENTAL)"}};
@@ -53,6 +55,9 @@ constexpr SettingChoice kHitch[] = {{"0", "OFF"}, {"33", "33 MS"}, {"50", "50 MS
 // live). The same sizes as the output list (gow2_menu.cpp kSalidas*), 1080 and 900 aside.
 constexpr SettingChoice kInternalScale[] = {
     {"100", "1280X720"}, {"85", "1088X612"}, {"75", "960X540"}, {"67", "854X480"}, {"50", "640X360"}};
+// 0.1.34r (xmow_ampliador, SDK destinos.cpp, live): the output pass's upscaler; xmow_nitidez: the CAS sharpness.
+constexpr SettingChoice kUpscaler[] = {{"0", "OFF"}, {"1", "LINEAR"}, {"2", "CAS"}, {"3", "FSR1"}};
+constexpr SettingChoice kSharpness[] = {{"0", "0%"}, {"25", "25%"}, {"50", "50%"}, {"75", "75%"}, {"100", "100%"}};
 // xmow_sombras (xmow_resolucao_interna.cpp, applies at the next start): 0 = the game's shadows, 1 = reduced, 2 = no dynamic shadows.
 constexpr SettingChoice kShadows[] = {{"0", "ALL"}, {"1", "REDUCED"}, {"2", "OFF"}};
 // xmow_detalle (xmow_resolucao_interna.cpp, applies at the next start): UE3 DetailMode, LOD biases, decals, post effects.
@@ -125,12 +130,12 @@ constexpr AdvancedOption kGraphicsOptions[] = {
      "THE ONE CHOSEN (100 TO 85, 85 TO 75, 75 TO 67) AND COMES BACK WHEN THERE IS ROOM. NOTHING AT 67 OR LOWER. SOFTER "
      "IMAGE AT THE PEAKS. OFF BY DEFAULT."},
     {"GAMEPLAY WITHOUT DISTORTION", "xmow_sem_distorcao",
-     "YES = NO HEAT HAZE OR REFRACTION ON THE LEVELS, ONE PASS AND ONE SCENE COPY LESS. THE TITLE AND MENUS KEEP IT. "
-     "OFF BY DEFAULT. APPLIES AT ONCE."},
+     "YES = NO HEAT HAZE OR REFRACTION ON THE LEVELS, ONE PASS AND ONE SCENE COPY LESS (THE PORT DOES NOT SHOW ITS "
+     "RESULT YET, SO NOTHING IS LOST: ABOUT 5 MS OF GPU AT THE WATERFALL). THE TITLE AND MENUS KEEP IT. YES BY DEFAULT. "
+     "APPLIES AT ONCE."},
     {"GAMEPLAY WITHOUT BLOOM", "xmow_sem_bloom",
      "YES = NO GLOW AROUND BRIGHT AREAS ON THE LEVELS. THE TITLE AND MENUS KEEP IT. OFF BY DEFAULT. APPLIES AT ONCE."},
-    {"GAMEPLAY WITHOUT FOG VOLUMES", "xmow_sem_volumes_nevoa",
-     "YES = NO FOG VOLUMES ON THE LEVELS. THE TITLE AND MENUS KEEP THEM. OFF BY DEFAULT. APPLIES AT ONCE."},
+    // 0.1.34p: GAMEPLAY WITHOUT FOG VOLUMES (xmow_sem_volumes_nevoa) removed: the game crashes with it (test 52).
     {"ENGINE DETAIL", "xmow_detalle",
      "FEWER OBJECTS IN OPEN VIEWS. REDUCED = LOWER DETAIL MODE, SIMPLER PARTICLES AND CHARACTERS, NO DECALS, SHORTER "
      "FOLIAGE RANGE. LOW = ALSO NO MOTION BLUR, DEPTH OF FIELD AND LENS FLARES. APPLIES AT THE NEXT START.",
@@ -165,6 +170,57 @@ constexpr AdvancedOption kPacingOptions[] = {
      "TEST. THE GAME'S DIRECT3D COPIES ITS CHANGED SHADER CONSTANTS AND RENDER STATES INTO ITS COMMAND BUFFER WITH NATIVE "
      "CODE INSTEAD OF THE TRANSLATED ONE: THE SAME WORDS AT THE SAME PLACES, LESS RENDER THREAD WORK PER DRAW. ON BY "
      "DEFAULT SINCE 0.1.32. OFF IS AS 0.1.29. APPLIES AT ONCE."},
+    {"AUDIO WAIT", "xmow_espera_multipla_aviso",
+     "SIGNALED (DEFAULT): THE AUDIO THREAD SLEEPS UNTIL IT HAS WORK. POLLING: OLD WAY, WAKES 10,000 TIMES A SECOND.",
+     kAudioWait},
+};
+
+// ---- CPU EXPERIMENTS (0.1.34g, xmow_cpu34g.cpp: the game's main thread) ----
+constexpr AdvancedOption kCpuExperimentOptions[] = {
+    {"PARTICLES HALF RATE", "xmow_particulas_meia_taxa",
+     "EXPERIMENTAL. ON THE LEVELS EACH PARTICLE EFFECT UPDATES EVERY OTHER FRAME WITH TWICE THE TIME: LESS MAIN THREAD "
+     "WORK IN FIGHTS, SMOKE AND SPARKS MOVE IN STEPS OF TWO FRAMES. A NEW OR RESTARTED EFFECT ALWAYS UPDATES AT ONCE. OFF "
+     "BY DEFAULT. APPLIES AT ONCE."},
+    {"PARTICLES OFF-SCREEN SKIP", "xmow_particulas_fora_de_vista",
+     "EXPERIMENTAL. ON THE LEVELS A PARTICLE EFFECT NOT DRAWN FOR HALF A SECOND UPDATES ONLY EVERY 4TH FRAME WITH THE "
+     "WHOLE TIME. SEEN AGAIN, IT UPDATES EVERY FRAME. A NEW OR RESTARTED EFFECT ALWAYS UPDATES AT ONCE. OFF BY DEFAULT. "
+     "APPLIES AT ONCE."},
+    {"HUD HALF RATE", "xmow_hud_meia_taxa",
+     "EXPERIMENTAL. ON THE LEVELS, WHILE PLAYING, THE FLASH HUD ADVANCES EVERY OTHER FRAME WITH THE WHOLE TIME. HEALTH AND "
+     "RAGE BARS STILL UPDATE. MENUS, PAUSE AND THE TITLE ARE NEVER TOUCHED. OFF BY DEFAULT. APPLIES AT ONCE."},
+    {"NATIVE MEMCPY", "xmow_memcpy_nativo",
+     "EXPERIMENTAL. THE GAME'S MEMORY COPY AND FILL RUN AS NATIVE CODE: THE SAME BYTES. A SELF-CHECK AGAINST THE "
+     "TRANSLATED CODE RUNS FIRST AND TURNS IT OFF ON ANY DIFFERENCE (SEE THE LOG). OFF BY DEFAULT. APPLIES AT ONCE."},
+    {"MAIN THREAD OWN CORE", "xmow_main_nucleo_proprio",
+     "EXPERIMENTAL. THE GAME'S MAIN THREAD ALONE ON CORE 0, EVERY OTHER GAME AND AUDIO THREAD MOVES TO CORES 1 AND 2: "
+     "THE RENDER THREAD MAY GET LESS TIME. OFF (DEFAULT) GIVES EVERY THREAD ITS CORES BACK. APPLIES AT ONCE."},
+};
+
+// ---- GPU EXPERIMENTS (0.1.34i, gow2_gpu.cpp EsAditivoDeEscena: the scene pass's additive draws) ----
+constexpr SettingChoice kAdditiveSkip[] = {{"0", "NO"}, {"1", "ALL"}, {"2", "LISTED"}};
+// 0.1.34k: xmow_aditivos_n546 0-2 (1 = every other sprite, 2 = the 0.1.34j first half, for comparison)
+constexpr SettingChoice kMistHalf[] = {{"0", "NO"}, {"1", "EVERY OTHER"}, {"2", "FIRST HALF"}};
+constexpr AdvancedOption kGpuExperimentOptions[] = {
+    {"DIAG: SKIP ADDITIVE DRAWS", "xmow_diag_pular_aditivos",
+     "DIAGNOSTIC ONLY, THE PICTURE BREAKS WHILE IT IS ON: THE SCENE'S ADDITIVE EFFECTS (SPRAY, MIST, GLOWS, ADDITIVE "
+     "LIGHT PASSES) ARE NOT DRAWN. THE HUD, MENUS AND POST EFFECTS STAY. ALL = EVERY ONE, LISTED = ONLY THE PIXEL "
+     "SHADERS LISTED AS XMOW DIAG ADITIVOS PS IN XMOW.TOML. THE FPS GAINED IS THE MOST THESE EFFECTS COST. NEVER SAVED. APPLIES AT ONCE.",
+     kAdditiveSkip},
+    {"ADDITIVE STATS", "xmow_diag_aditivos_stats",
+     "DIAGNOSTIC. EVERY 10 S THE LOG LISTS THE SCENE'S ADDITIVE DRAWS BY PIXEL SHADER, WITH THE PIXELS EACH GROUP REALLY "
+     "DREW ON ONE FRAME OF EVERY 30 (THOSE FRAMES COST THE GPU A LITTLE MORE). SAME IMAGE. OFF BY DEFAULT. APPLIES AT "
+     "ONCE."},
+    {"MIST AND SMOKE HALF SPRITES", "xmow_aditivos_n546",
+     "EXPERIMENTAL. THE WATERFALL'S MIST AND SPRAY (THE PIXEL SHADERS LISTED AS XMOW ADITIVOS METADE PS IN XMOW.TOML, 546 "
+     "BY DEFAULT) DRAW ONLY HALF OF THEIR SPRITES, TWICE AS BRIGHT: ABOUT HALF OF THEIR GPU TIME, A COARSER MIST. EVERY "
+     "OTHER = SPRITES 1, 3, 5... KEPT; FIRST HALF = THE OLD TEST (IT CAN LOSE THE WHOLE MIST). EVERY OTHER BY DEFAULT. "
+     "APPLIES AT ONCE.",
+     kMistHalf},
+    {"SCENE IMAGE COMPRESSION", "xmow_dk_7e3_compresion",
+     "EXPERIMENTAL. THE GPU KEEPS THE MAIN SCENE IMAGE (THE 7E3 HDR TARGETS) COMPRESSED WHILE IT DRAWS: SAME IMAGE, LESS "
+     "MEMORY TRAFFIC. IF THE PICTURE TURNS BLACK OR BROKEN, SET IT BACK TO NO. YES BY DEFAULT. APPLIES AT ONCE."},
+    // 0.1.34o: SCENE IMAGE 32-BIT (xmow_dk_7e3_rg11b10) left the menu: test 51, -0.25 ms over compression, picture
+    // changed. The cvar stays (off) for the bench.
 };
 
 // ---- DEKO RENDERING (SDK) ----
@@ -420,6 +476,10 @@ struct AdvancedCategory {
 constexpr AdvancedCategory kCategories[] = {
     {"GRAPHICS", "IMAGE QUALITY: MIPMAPS, TEXTURE FILTERING, COLOR AND SHADOWS.", kGraphicsOptions},
     {"FRAME PACING", "HOW FRAMES REACH THE SCREEN: THE GAME'S FRAME RATE AND HOW FAR THE RENDER THREAD RUNS AHEAD.", kPacingOptions},
+    {"CPU EXPERIMENTS", "MAIN THREAD TESTS FOR THE HEAVY FIGHTS: PARTICLES AND HUD AT HALF RATE, OFF-SCREEN PARTICLES, "
+     "NATIVE MEMORY COPY, MAIN THREAD OWN CORE. ALL OFF BY DEFAULT.", kCpuExperimentOptions},
+    {"GPU EXPERIMENTS", "SCENE GPU TESTS FOR THE HEAVY VIEWS: THE ADDITIVE EFFECTS' COST (SKIP DIAGNOSTIC, STATS IN THE "
+     "LOG). ALL OFF BY DEFAULT.", kGpuExperimentOptions},
     {"DEKO RENDERING", "DEKO3D RENDERER INTERNALS: RESOLVES, COMPRESSION, CLEARS, COMMAND SUBMISSION AND UPLOADS.",
      kRenderOptions},
     {"GPU AND CACHE", "GPU BOOST, DEPTH CULLING AND TEXTURE, GEOMETRY AND SHADER CACHES.", kGpuOptions},
@@ -436,8 +496,10 @@ constexpr AdvancedCategory kCategories[] = {
 // RESTORE DEFAULTS resets.
 constexpr const char* kQuickCvars[] = {
     "xmow_escala_interna", "xmow_sombras", "xmow_resolucao_saida", "xmow_gpu_boost", "xmow_distancia_corte",
-    "xmow_corte_pequenos", "xmow_iluminacao", "xmow_niebla_altura",  "switch_contador_fps", "audio_mute",
+    "xmow_corte_pequenos", "xmow_iluminacao", "xmow_niebla_altura",  "switch_contador_fps", "switch_aviso_shaders", "audio_mute",
     "language",  // 0.1.34f
+    // 0.1.34r: the dock profile (the same two rows edit these while docked), the upscaler and its sharpness.
+    "xmow_dock_escala_interna", "xmow_portatil_resolucao_saida", "xmow_ampliador", "xmow_nitidez",
 };
 
 }  // namespace gow2::menu::tablas

@@ -62,6 +62,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <mutex>
@@ -73,6 +74,9 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/memory/utils.h>
+#include <rex/system/kernel_state.h>  // 0.1.34g: kernel_memory() for the LoadMap hook's guest reads
+#include <rex/system/xmemory.h>
+#include <rex/ui/switch_saltynx.h>  // 0.1.34r: EnBaseEfectiva
 
 #include "xmow_bench.h"
 #include "xmow_perf.h"
@@ -110,6 +114,14 @@ REXCVAR_DEFINE_INT32(xmow_escala_interna, 100, "XMOW",
                      "view; HUD stays at 720): 100 = 1280x720, 85 = 1088x612, 75 = 960x540, 67 = 854x480, 50 = 640x360. "
                      "Live: applied at the start of the next game frame")
     .range(50, 100);
+// 0.1.34r: the dock profile's internal resolution, used while the console is docked (EnBaseEfectiva, the same check as
+// the menu and the window's output size). xmow_escala_interna is then the handheld profile. Same values, live: a dock
+// change while playing is applied by the per-frame check below.
+REXCVAR_DEFINE_INT32(xmow_dock_escala_interna, 100, "XMOW",
+                     "DOCKED internal resolution in percent of 1280x720 (UE3 ScreenPercentage; same values as "
+                     "xmow_escala_interna: 100/85/75/67/50). Used only while docked; handheld uses xmow_escala_interna. "
+                     "Live: applied at the start of the next game frame, also when the console is docked or undocked")
+    .range(50, 100);
 REXCVAR_DEFINE_INT32(xmow_sombras, 0, "XMOW",
                      "Dynamic shadows: 0 = all (the game's settings), 1 = reduced (MaxShadowResolution halved, shadow "
                      "filter quality bias -1), 2 = off (DynamicShadows = False). Applied at the next start "
@@ -138,7 +150,7 @@ REXCVAR_DEFINE_INT32(xmow_iluminacao, 0, "XMOW",
 // 0.1.33 (quality options, all off by default): FSystemSettings UBOOLs written False on gameplay maps only (the title and
 // menus keep the game's values: the main menu's water look uses distortion, bloom and fog volumes). Written at every
 // settings load, at each map package open (XmowIluminacaoPorMapa) and at once when changed in the menu.
-REXCVAR_DEFINE_BOOL(xmow_sem_distorcao, false, "XMOW",
+REXCVAR_DEFINE_BOOL(xmow_sem_distorcao, true, "XMOW",  // 0.1.34o: on by default (test 51: -5.5 ms GPU, same image)
                     "Distortion = False on gameplay maps (FSystemSettings +52): no heat haze or refraction pass and no "
                     "scene copy for it. The title and menus keep it. Live");
 REXCVAR_DEFINE_BOOL(xmow_sem_bloom, false, "XMOW",
@@ -165,6 +177,14 @@ REXCVAR_DEFINE_BOOL(xmow_detalle_reanexar, true, "XMOW",
 
 namespace xmow::resolucao {
 namespace {
+
+// 0.1.34r: the internal resolution asked for in the current mode: the dock profile docked, the handheld one otherwise
+// (rex::ui::switch_saltynx::EnBaseEfectiva: Reverse-NX's mode when it is active, the same call as the menu's and the
+// window's). Called from the game thread at every settings load and at the start of every frame.
+int32_t EscalaPedida() {
+  return rex::ui::switch_saltynx::EnBaseEfectiva() ? REXCVAR_GET(xmow_dock_escala_interna)
+                                                   : REXCVAR_GET(xmow_escala_interna);
+}
 
 constexpr uint32_t kGSystemSettings = 0x836015DC;
 constexpr uint32_t kDatosPrincipal = kGSystemSettings + 4;  // the FSystemSettingsData the renderer reads
@@ -512,7 +532,9 @@ bool CampoMapaApagado(size_t i) {
   switch (i) {
     case 0: return REXCVAR_GET(xmow_sem_bloom);
     case 1: return REXCVAR_GET(xmow_sem_distorcao);
-    case 2: return REXCVAR_GET(xmow_sem_volumes_nevoa);
+    // 0.1.34p: never. FogVolumes = False crashes this game when gameplay starts (test 52, 3 boots) and froze it when
+    // changed live (test 51); the cvar is ignored and the menu row is gone.
+    case 2: return false;
     default: return REXCVAR_GET(xmow_diag_sem_speedtree);
   }
 }
@@ -564,7 +586,7 @@ void Aplicar(uint8_t* base, uint32_t datos) {
     }
     return;
   }
-  const int32_t pedido = REXCVAR_GET(xmow_escala_interna);
+  const int32_t pedido = EscalaPedida();  // 0.1.34r: the dock profile when docked
   // 0.1.22: shadows and detail are latched at the first load; a menu change only applies at the next start (changing
   // them live freed guest heap on the render thread and crashed).
   if (g_sombras_inicio < 0) g_sombras_inicio = REXCVAR_GET(xmow_sombras);
@@ -873,7 +895,7 @@ void AlInicioDelCuadro(PPCContext& ctx, uint8_t* base) {
   }
   const int32_t escala_aplicada = g_escala_aplicada.load(std::memory_order_acquire);
   if (escala_aplicada < 0) return;  // the main block was never patched (not loaded yet, or not 1280x720)
-  const int32_t pedido = EscalaDinamica(REXCVAR_GET(xmow_escala_interna));  // 0.1.33
+  const int32_t pedido = EscalaDinamica(EscalaPedida());  // 0.1.33; 0.1.34r: the current mode's profile
   // 0.1.22: shadows / detail never reach the engine mid-game: only logged once per new value.
   {
     static int32_t sombras_avisada = -1, detalle_avisado = -1;
@@ -955,6 +977,90 @@ void XmowIluminacaoPorMapa(const char* paquete, bool jogo) {
   }
   XMOW_LOG_CONTEXTO("[xmow light] map package {} ({} map, was {}): {} blocks; {}", paquete, jogo ? "gameplay" : "frontend",
               antes ? "gameplay" : "frontend", n, texto.empty() ? std::string("no block") : texto);
+}
+
+// 0.1.34g (dark main menu after a game with xmow_iluminacao 2): the per map decision at UGameEngine::LoadMap, on the game
+// thread, before the destination map's components attach their lights (DynamicLights is read at attach). The return to
+// the main menu opens no map package (WStart.xxx is not opened again), so the package hook never saw it and the fog
+// detection came ~3 s after the menu's lights had attached with DynamicLights 0.
+//   sub_82422088 = UGameEngine::LoadMap(this r3, const FURL& URL r4, UPendingLevel* Pending r5, FString& Error r6):
+//   vtable slot +0x194 (0x820F5374), called by UGameEngine::Browse (sub_82420EB8, strings ".unreal", "InvalidUrl",
+//   "restart", "listen", "%s\Save%i.usa?load") through lwz 404(rThis); its own strings: "DEMOSTOP", "TheWorld",
+//   "Failed to load package '%s'", "_LOC", "bShouldStopMovieAtEndOfLoadMap". FURL fields as the function reads them:
+//   +0 Protocol, +12 Host, +24 Port, +28 Map, +40 Op, +52 Portal, +64 Valid; FString = {Data (UTF-16BE), ArrayNum
+//   (with the terminating 0), ArrayMax}. It has no direct caller in the recompiled code (only the vtable), so the
+//   function table's entry, i.e. this hook, is the only way in.
+// Map name rule: "<name>_p" (any case, path and extension dropped) = gameplay, anything else = frontend (WStart). A
+// gameplay map named otherwise is still caught by the package hook (its "<map>_p.xxx" opens inside this LoadMap, before
+// the attach), as before. Nothing is held across the original call; the package hook and the fog detection stay.
+namespace xmow::resolucao {
+namespace {
+// The first and the last byte of a guest range (at most 512 bytes here: two pages at most) are in readable pages.
+bool GuestLegible(uint32_t direccion, uint32_t bytes) {
+  if (direccion == 0 || bytes == 0 || bytes > 4096 || uint64_t(direccion) + bytes > 0x100000000ull) return false;
+  rex::memory::Memory* memoria = rex::system::kernel_memory();
+  if (!memoria) return false;
+  auto legible = [&](uint32_t d) {
+    rex::memory::BaseHeap* heap = memoria->LookupHeap(d);
+    uint32_t proteccion = 0;
+    return heap && heap->QueryProtect(d, &proteccion) && (proteccion & rex::memory::kMemoryProtectRead);
+  };
+  return legible(direccion) && legible(direccion + bytes - 1);
+}
+
+// URL.Map as ASCII ('?' for anything else), or false when it cannot be read safely.
+bool LeerMapaUrl(uint8_t* base, uint32_t url, std::string& mapa) {
+  constexpr uint32_t kMap = 0x1C;
+  mapa.clear();
+  if (!GuestLegible(url + kMap, 12)) return false;
+  const uint32_t datos = REX_LOAD_U32(url + kMap);
+  const int32_t num = int32_t(REX_LOAD_U32(url + kMap + 4));
+  if (num <= 0) return true;  // an empty FString (no Data)
+  if (num > 256 || (datos & 1u) || !GuestLegible(datos, uint32_t(num) * 2u)) return false;
+  for (int32_t i = 0; i < num; ++i) {
+    const uint16_t c = REX_LOAD_U16(datos + uint32_t(i) * 2u);
+    if (c == 0) break;
+    mapa += (c >= 0x20 && c < 0x7F) ? char(c) : '?';
+  }
+  return true;
+}
+
+// "<name>_p", path and extension dropped, any case.
+// Review 0.1.34g: 1 = gameplay ("<name>_p"), 0 = frontend (WStart only), -1 = unknown: left to the package hook.
+int ClaseMapaUrl(const std::string& mapa) {
+  std::string n(mapa);
+  const size_t barra = n.find_last_of("\\/:");
+  if (barra != std::string::npos) n.erase(0, barra + 1);
+  const size_t punto = n.find('.');
+  if (punto != std::string::npos) n.resize(punto);
+  for (char& c : n) c = char(std::tolower(static_cast<unsigned char>(c)));
+  if (n.size() >= 3 && n.compare(n.size() - 2, 2, "_p") == 0) return 1;
+  return n == "wstart" ? 0 : -1;
+}
+}  // namespace
+}  // namespace xmow::resolucao
+
+REX_EXTERN(__imp__sub_82422088);
+REX_HOOK_RAW(sub_82422088) {
+  using namespace xmow::resolucao;
+  std::string mapa;
+  int clase = -1;
+  if (LeerMapaUrl(base, ctx.r4.u32, mapa) && (clase = ClaseMapaUrl(mapa)) < 0) {
+    XMOW_LOG_CONTEXTO("[xmow loadmap] URL.Map {} -> unknown (neither <name>_p nor WStart): per map settings left to the "
+                      "package hook", mapa.empty() ? std::string("(empty)") : mapa);
+  } else if (clase >= 0) {
+    const bool jogo = clase == 1;
+    const uint32_t antes = REX_LOAD_U32(kDatosPrincipal + kDynamicLights);
+    const std::string cual = "LoadMap " + (mapa.empty() ? std::string("(empty URL.Map)") : mapa);
+    XmowIluminacaoPorMapa(cual.c_str(), jogo);  // takes and releases g_cerrojo itself
+    XMOW_LOG_CONTEXTO("[xmow loadmap] URL.Map {} -> {}, DynamicLights {} -> {} (xmow_iluminacao {})",
+                      mapa.empty() ? std::string("(empty)") : mapa, jogo ? "gameplay" : "frontend", antes,
+                      REX_LOAD_U32(kDatosPrincipal + kDynamicLights), REXCVAR_GET(xmow_iluminacao));
+  } else {
+    XMOW_LOG_CONTEXTO("[xmow loadmap] URL at {:08X}: URL.Map not readable, per map settings left to the package hook",
+                      ctx.r4.u32);
+  }
+  __imp__sub_82422088(ctx, base);
 }
 
 // FSystemSettingsData::LoadFromIni(this r3, section r4, ini r5).

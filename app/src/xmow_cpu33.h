@@ -36,3 +36,8 @@ extern std::atomic<PPCContext*> g_cap_ctx;
 void TocarConstante(PPCContext& ctx, uint8_t* base, int pixel);
 
 }  // namespace xmow::cpu33
+
+namespace xmow::cpu34g {
+// 0.1.34g CPU EXPERIMENTS (xmow_cpu34g.cpp): particles / HUD at half rate, native memcpy; part of cpu33::Informe.
+void InformeExperimentos(double seconds);
+}  // namespace xmow::cpu34g

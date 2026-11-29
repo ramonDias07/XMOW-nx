@@ -361,6 +361,40 @@ REXCVAR_DEFINE_INT32(xmow_diag_custo_dibujo, 0, "XMOW",
                      "first triangle drawn). THE IMAGE IS WRONG while it is on (the port menu still shows). Never saved "
                      "by the menu, always 0 at start (0.1.33c). Live")
     .range(0, 3);
+// 0.1.34i (test 47: at the waterfall the GPU is the limit and the scene pass carries 80-135 additive draws per frame,
+// ~0.2 ms of GPU each by the regression of tests 46/47): diagnostics of the scene's additive draws (EsAditivoDeEscena).
+REXCVAR_DEFINE_INT32(xmow_diag_pular_aditivos, 0, "XMOW",
+                     "Diagnostic, off by default: the scene pass's additive draws (target 0 blend with destination "
+                     "factor ONE, into the HDR scene target (7e3 format, pitch 1280 or more), depth test on, not a "
+                     "rectangle list) are not sent to the renderer: 1 = ALL of them, 2 = only the pixel shaders listed "
+                     "in xmow_diag_aditivos_ps. The HUD, menus and post-processing are not touched. Measures the most "
+                     "the additive effects can cost. THE IMAGE IS WRONG while it is on (spray, mist, glows and any "
+                     "additive per-light pass are missing). Never saved by the menu, always 0 at start. Live")
+    .range(0, 2);
+REXCVAR_DEFINE_STRING(xmow_diag_aditivos_ps, "", "XMOW",
+                      "Pixel shader numbers (the library's, comma separated) that xmow_diag_pular_aditivos = 2 leaves "
+                      "out of the scene's additive draws. Read at the first draw (change it in xmow.toml and restart)");
+REXCVAR_DEFINE_BOOL(xmow_diag_aditivos_stats, false, "XMOW",
+                    "Diagnostic, off by default: every 10 s, '[xmow additive]' lines with the scene pass's additive "
+                    "draws grouped by pixel shader (draws per frame, vertices, blend, depth test) and, on one frame of "
+                    "every 30, the pixels each group really drew (a GPU sample count per draw: those frames cost the "
+                    "GPU a little more). Live");
+// 0.1.34j (test 48: PS n546, the waterfall's mist and spray, is 10 draws per frame of ~1.4 screens each = 99.9 % of the
+// additive pixels; TParticleCloudVertexFactory: each draw is one emitter's 30-45 sprites, 4 vertices and 6 indices per
+// sprite, expanded and animated in the vertex shader from the vertex index). The listed pixel shaders' scene additive
+// draws keep the first half of their sprites (whole sprites: the index count halved to a multiple of 6, or of 4 for a
+// quad list) and are drawn twice as bright (render target 0's color exp bias + 1: the shader scales its whole output by
+// 2^bias, g_ColorExpBias): the same light on average, half the pixels.
+REXCVAR_DEFINE_INT32(xmow_aditivos_n546, 1, "XMOW",
+                     "0.1.34l: EVERY OTHER by default (test 49: -4.6 ms GPU in mist, same brightness): the scene's additive draws (as xmow_diag_pular_aditivos) of the "
+                     "pixel shaders in xmow_aditivos_metade_ps draw half of their sprites, twice as bright (the "
+                     "waterfall's mist and spray: about half of their GPU time, a coarser mist). 1 = every other "
+                     "sprite (0.1.34k, SDK 1043: the index list compacted for that draw), 2 = the first half (0.1.34j, "
+                     "for comparison: test 48b showed it can drop the whole mist). 0 = off. Live")
+    .range(0, 2);
+REXCVAR_DEFINE_STRING(xmow_aditivos_metade_ps, "546", "XMOW",
+                      "Pixel shader numbers (the library's, comma separated) whose scene additive draws "
+                      "xmow_aditivos_n546 = 1 or 2 halves. Read at the first such draw (change it in xmow.toml and restart)");
 // 0.1.29 (item 5): L3 + R3 takes a screen capture; the full dump only when asked for.
 REXCVAR_DEFINE_BOOL(xmow_l3r3_volcado_completo, false, "XMOW",
                     "L3 + R3: false = only a screen capture of the presented frame (capturas/cap_NNN.bmp, about 2.7 MB, "
@@ -574,6 +608,12 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
       REXLOG_INFO("[xmow perf] xmow_diag_custo_dibujo={} from the config ignored: the draw cost probe starts off",
                   REXCVAR_GET(xmow_diag_custo_dibujo));
       REXCVAR_SET(xmow_diag_custo_dibujo, 0);
+    }
+    // 0.1.34i: the same for the additive skip diagnostic (it breaks the image too).
+    if (REXCVAR_GET(xmow_diag_pular_aditivos) != 0) {
+      REXLOG_INFO("[xmow additive] xmow_diag_pular_aditivos={} from the config ignored: the additive skip starts off",
+                  REXCVAR_GET(xmow_diag_pular_aditivos));
+      REXCVAR_SET(xmow_diag_pular_aditivos, 0);
     }
     // Telemetry (automatic captures, frame dumps, per-draw traces of light frames, CPU stack sampling) only with
     // telemetria.flag next to the NRO: it costs frames (the stack sampler stops every thread each millisecond).
@@ -902,9 +942,12 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
   }
 
   void WriteMemory(uint32_t address, uint32_t value) {
-    GuestSeesGpuProgress();
     const uint32_t swapped = xenos::GpuSwap(value, static_cast<xenos::Endian>(address & 0x3));
     std::memcpy(memory_->TranslatePhysical(address & ~uint32_t(0x3)), &swapped, sizeof(swapped));
+    // 0.1.34q: notify after the store (as the scratch mirror does), so a woken guest never reads the old value.
+    // The release fence orders the plain store before the counter bump and the wake-up.
+    std::atomic_thread_fence(std::memory_order_release);
+    GuestSeesGpuProgress();
   }
 
   // --- Threads ----------------------------------------------------------------
@@ -1011,6 +1054,9 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
         OcclusionPoll();
         OclusionConservadoraPoll();  // xmow_oclusao_conservadora: never waits
         ProbePoll();
+#if GOW2_DEKO3D
+        AditivosPoll();  // 0.1.34i: xmow_diag_aditivos_stats sample counts; nothing pending = returns at once
+#endif
         anillo_.sondeos += NsAnillo() - t2;
       }
       const uint32_t gen = ring_generation_.load(std::memory_order_acquire);
@@ -1171,6 +1217,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
                     double(prepass_skipped_ - reported_prepass_skipped_) / q, REXCVAR_GET(gow2_sin_prepaso_z),
                     REXCVAR_GET(gow2_sin_prepaso_enmascarado));
         reported_prepass_skipped_ = prepass_skipped_;  // 0.1.31: counted since 0.1.x, printed now
+        InformeAditivos(seconds, quadros_intervalo, censo_[kClaseAditivo]);  // 0.1.34i: "[xmow additive]"
         inertes_omitidos_ = 0;
         tijera_1px_dibujos_ = 0;
         vacios_dibujos_ = 0;
@@ -1515,6 +1562,11 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
         }
 #if GOW2_DEKO3D
         ActualizarDiag();  // after FrameTraceSwap and AutomaticCollection: for the frame that starts here
+        // 0.1.34i (xmow_diag_aditivos_stats): one frame of every 30 has a GPU sample count around each scene additive
+        // draw. Not the probe frame (its draws go to the probe square).
+        aditivos_muestreo_ = destinos_ && !probing_ && !probe_delay_ && swaps_ % kAditivosCadaQuadros == 0 &&
+                             REXCVAR_GET(xmow_diag_aditivos_stats);
+        aditivos_en_quadro_ = 0;
 #endif
         break;
       case xenos::PM4_INDIRECT_BUFFER:
@@ -2030,6 +2082,227 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
     }
   }
 
+  // 0.1.34i: an additive draw of the scene pass (xmow_diag_pular_aditivos, xmow_diag_aditivos_stats). The scene is what
+  // the SDK's GPU report counts as "escena" (xenos.h CategoriaDeDestino: pitch >= g_ancho_escena, 1280 here: this port
+  // never changes it, ScreenPercentage only shrinks the viewport) with a depth target; here: color mode 4, the HDR
+  // scene target (7e3, formats 3 and 12, as OmitidoAb), pitch 1280 or more, depth test on (the GFx HUD, the menus and
+  // the post-processing quads draw without it) and not a rectangle list (full-screen passes); blend class additive
+  // (ClaseDelDibujo: destination factor ONE). UE3's additive per-light passes would match too (the stats tell them
+  // apart by pixel shader, vertices and depth function).
+  struct GrupoAditivo {  // per pixel shader, since the last 10 s report
+    uint64_t huella = 0;
+    uint32_t mezcla = 0, profundidad = 0;  // RB_BLENDCONTROL0 / RB_DEPTHCONTROL of its first draw
+    uint64_t dibujos = 0, omitidos = 0, vertices = 0, muestras = 0, dibujos_muestreados = 0;
+    uint64_t mitades = 0;  // 0.1.34j: drawn with half of their sprites (xmow_aditivos_n546)
+    double area_max = 0;  // sum over its draws of viewport x scissor, pixels
+  };
+  struct PendienteAditivo {
+    uint64_t ticket;
+    uint32_t ps;
+    uint64_t quadro;
+    std::chrono::steady_clock::time_point desde;
+  };
+  struct TotalesAditivos {
+    uint64_t vistos = 0, omitidos = 0, muestras = 0, dibujos_muestreados = 0, quadros_contados = 0;
+    uint64_t sin_cuenta = 0, perdidos = 0, ultimo_quadro_contado = UINT64_MAX;
+    uint32_t vp_ancho = 0, vp_alto = 0;
+    // 0.1.34j (xmow_aditivos_n546): draws halved, listed draws that could not be (primitive, count or bias), and the
+    // indices (or vertices) of the halved draws before and after
+    uint64_t mitades = 0, mitades_rechazadas = 0, mitad_antes = 0, mitad_despues = 0;
+    // 0.1.34k (xmow_aditivos_n546 = 1): every-other draws the renderer did not compact as expected (drawn whole, x2)
+    uint64_t alternos_fallidos = 0;
+  };
+  static constexpr uint64_t kAditivosCadaQuadros = 30;  // one sampled frame of every 30
+  static constexpr uint32_t kAditivosMaxPorQuadro = 384;  // sample counts per sampled frame, at most
+  static constexpr size_t kAditivosMaxPendientes = 1024;
+  bool EsAditivoDeEscena() const {
+    namespace g = rex::graphics;
+    if (!ps_ || (Register(g::XE_GPU_REG_RB_MODECONTROL) & 0x7) != 4) return false;
+    if ((Register(g::XE_GPU_REG_VGT_DRAW_INITIATOR) & 0x3F) == 8) return false;
+    if (!(Register(g::XE_GPU_REG_RB_DEPTHCONTROL) & 0x2)) return false;
+    if ((Register(g::XE_GPU_REG_RB_SURFACE_INFO) & 0x3FFF) < 1280) return false;
+    const uint32_t formato = (Register(g::XE_GPU_REG_RB_COLOR_INFO) >> 16) & 0xF;
+    if (formato != 3 && formato != 12) return false;
+    return ClaseDelDibujo() == kClaseAditivo;
+  }
+  // xmow_diag_aditivos_ps, read once (not a menu row: never written while the game runs).
+  bool EnListaAditivos(uint32_t numero) {
+    if (!aditivos_ps_leidos_) {
+      aditivos_ps_leidos_ = true;
+      LeerListaNumeros(REXCVAR_GET(xmow_diag_aditivos_ps), aditivos_ps_);
+      REXLOG_INFO("[xmow additive] xmow_diag_aditivos_ps: {} pixel shaders", aditivos_ps_.size());
+    }
+    return std::find(aditivos_ps_.begin(), aditivos_ps_.end(), numero) != aditivos_ps_.end();
+  }
+  // 0.1.34j: xmow_aditivos_metade_ps, read once (as xmow_diag_aditivos_ps).
+  bool EnListaMetade(uint32_t numero) {
+    if (!metade_ps_leidos_) {
+      metade_ps_leidos_ = true;
+      LeerListaNumeros(REXCVAR_GET(xmow_aditivos_metade_ps), metade_ps_);
+      REXLOG_INFO("[xmow additive] xmow_aditivos_metade_ps: {} pixel shaders", metade_ps_.size());
+    }
+    return std::find(metade_ps_.begin(), metade_ps_.end(), numero) != metade_ps_.end();
+  }
+  // 0.1.34j (xmow_aditivos_n546): the index (or vertex) count that keeps the first half of this draw's sprites, 0 if
+  // it cannot be cut at whole sprites. TParticleCloudVertexFactory (vs_1DC97BD2D080A54F, vs_BF1315671B82DEDA) takes
+  // the sprite as floor(vertex index / 4) and the corner from the index mod 4: 4 vertices per sprite, drawn as an
+  // indexed triangle list (2 triangles = 6 indices per sprite: test 48's 270 = 45 sprites) or a quad list (4). The
+  // first sprites are kept: the cloud is animated in the vertex shader from the time and each sprite's own phase, so
+  // the vertex buffer is not re-sorted per frame and the same sprites are kept in every frame (no flicker); every other
+  // sprite would need a rewritten index buffer. Only pixel shaders writing render target 0 alone (the x2 is exact).
+  // 0.1.34k: split into GrupoSprites (the indices or vertices per sprite, 0 = refused; every_other: only DMA-indexed
+  // draws, the ones whose index list the SDK can compact, PeticionDibujo::sprites_alternos) and the first-half count.
+  uint32_t CuentaMitadSprites() const {
+    const uint32_t por_sprite = GrupoSprites(false);
+    const uint32_t cuenta = Register(rex::graphics::XE_GPU_REG_VGT_DRAW_INITIATOR) >> 16;
+    return por_sprite ? (cuenta / por_sprite / 2) * por_sprite : 0;
+  }
+  uint32_t GrupoSprites(bool every_other) const {
+    namespace g = rex::graphics;
+    const uint32_t init = Register(g::XE_GPU_REG_VGT_DRAW_INITIATOR);
+    const uint32_t tipo = init & 0x3F, fuente = (init >> 6) & 0x3, cuenta = init >> 16;
+    uint32_t por_sprite = 0;
+    if (tipo == 4 && fuente == 0) {
+      por_sprite = 6;  // indexed triangle list (source select DMA)
+    } else if (tipo == 13 && (fuente == 0 || !every_other)) {
+      por_sprite = 4;  // quad list (every other: indexed only)
+    }
+    if (!por_sprite || cuenta < 2 * por_sprite || cuenta % por_sprite || !ps_ || (ps_->salidas & 0xE)) return 0;
+    // 0.1.34j review: only ONE x ONE (color and alpha), where the +1 bias is exactly x2, and only the particle-cloud
+    // vertex shaders (sprite = index / 4), never a mesh that happens to use a listed pixel shader.
+    if (Register(g::XE_GPU_REG_RB_BLENDCONTROL0) != 0x01000101u || !vs_) return 0;
+    static constexpr uint64_t kNubes[] = {UINT64_C(0x1DC97BD2D080A54F), UINT64_C(0xBF1315671B82DEDA),
+                                          UINT64_C(0xBC9778CA37318D0C), UINT64_C(0xA3FA3F533AF247F2),
+                                          UINT64_C(0x8481DD591660977E), UINT64_C(0x4A8D6F18568B4BC3)};
+    if (std::find(std::begin(kNubes), std::end(kNubes), vs_->huella_contenedor) == std::end(kNubes)) return 0;
+    const int32_t sesgo = int32_t(Register(g::XE_GPU_REG_RB_COLOR_INFO) << 6) >> 26;
+    if (sesgo >= 31) return 0;  // the 6-bit bias cannot go one higher
+    return por_sprite;
+  }
+  // One scene additive draw into its pixel shader's group (ring thread only, as Report).
+  GrupoAditivo& ContarAditivo(bool omitido) {
+    namespace g = rex::graphics;
+    GrupoAditivo& gr = aditivos_grupos_[ps_->numero];
+    if (!gr.dibujos && !gr.omitidos) {
+      gr.huella = ps_->huella_contenedor;
+      gr.mezcla = Register(g::XE_GPU_REG_RB_BLENDCONTROL0);
+      gr.profundidad = Register(g::XE_GPU_REG_RB_DEPTHCONTROL);
+    }
+    ++(omitido ? gr.omitidos : gr.dibujos);
+    gr.vertices += Register(g::XE_GPU_REG_VGT_DRAW_INITIATOR) >> 16;
+    // The most it can cover: the viewport (2 x |scale|) clipped by the window scissor, in pixels.
+    const uint32_t tl = Register(g::XE_GPU_REG_PA_SC_WINDOW_SCISSOR_TL), br = Register(g::XE_GPU_REG_PA_SC_WINDOW_SCISSOR_BR);
+    const int32_t sx = int32_t(br & 0x7FFF) - int32_t(tl & 0x7FFF);
+    const int32_t sy = int32_t((br >> 16) & 0x7FFF) - int32_t((tl >> 16) & 0x7FFF);
+    const float vx = 2.0f * std::fabs(std::bit_cast<float>(Register(g::XE_GPU_REG_PA_CL_VPORT_XSCALE)));
+    const float vy = 2.0f * std::fabs(std::bit_cast<float>(Register(g::XE_GPU_REG_PA_CL_VPORT_XSCALE + 2)));
+    double w = sx > 0 ? double(sx) : 0.0, h = sy > 0 ? double(sy) : 0.0;
+    if (std::isfinite(vx) && vx > 0.0f) w = std::min(w, double(vx));
+    if (std::isfinite(vy) && vy > 0.0f) h = std::min(h, double(vy));
+    gr.area_max += w * h;
+    if (w * h > 0) {
+      aditivos_.vp_ancho = uint32_t(w);
+      aditivos_.vp_alto = uint32_t(h);
+    }
+    return gr;
+  }
+  // The sampled draws' counts, in order, as the GPU wrote them; one not back after 3 s is given up.
+  void AditivosPoll() {
+    if (aditivos_pendientes_.empty() || !destinos_) return;
+    const auto now = std::chrono::steady_clock::now();
+    while (!aditivos_pendientes_.empty()) {
+      const PendienteAditivo& p = aditivos_pendientes_.front();
+      uint64_t n = 0;
+      if (destinos_->ResultadoOclusion(p.ticket, n)) {
+        // 0.1.34i review: a late count whose group was already reported is dropped from the per-PS table
+        const auto git = aditivos_grupos_.find(p.ps);
+        if (git != aditivos_grupos_.end()) {
+          git->second.muestras += n;
+          ++git->second.dibujos_muestreados;
+        }
+        aditivos_.muestras += n;
+        ++aditivos_.dibujos_muestreados;
+        if (p.quadro != aditivos_.ultimo_quadro_contado) {
+          aditivos_.ultimo_quadro_contado = p.quadro;
+          ++aditivos_.quadros_contados;
+        }
+      } else if (now - p.desde >= std::chrono::seconds(3)) {
+        ++aditivos_.perdidos;
+      } else {
+        break;  // the later ones are in later work
+      }
+      aditivos_pendientes_.pop_front();
+    }
+  }
+  // The 10 s report (Report, with the census): "[xmow additive]" lines while the stats are on or something was skipped.
+  void InformeAditivos(double seconds, uint64_t quadros, uint64_t aditivos_censo) {
+    const bool stats = REXCVAR_GET(xmow_diag_aditivos_stats);
+    if (stats || aditivos_.omitidos || aditivos_.mitades || aditivos_.mitades_rechazadas || aditivos_.alternos_fallidos ||
+        !aditivos_grupos_.empty()) {
+      const double q = double(std::max<uint64_t>(quadros, 1));
+      const double qm = double(std::max<uint64_t>(aditivos_.quadros_contados, 1));
+      const double pantalla = double(std::max<uint32_t>(aditivos_.vp_ancho * aditivos_.vp_alto, 1));
+      REXLOG_INFO("[xmow additive] {:.1f} s, {} frames: scene additive draws {:.1f}/frame (the census counts {:.1f} "
+                  "additive in all: the rest are other targets, HUD, menus, post), skipped {:.1f}/frame "
+                  "(xmow_diag_pular_aditivos {}), {} pixel shaders; pixel counts (stats {}): {} frames, {} draws, "
+                  "{:.0f} additive pixels/frame = {:.2f} x the {}x{} viewport, {:.0f} per draw; {} draws without a "
+                  "count, {} counts given up, {} still out",
+                  seconds, quadros, double(aditivos_.vistos) / q, double(aditivos_censo) / q,
+                  double(aditivos_.omitidos) / q, REXCVAR_GET(xmow_diag_pular_aditivos), aditivos_grupos_.size(),
+                  stats ? "on" : "off", aditivos_.quadros_contados, aditivos_.dibujos_muestreados,
+                  double(aditivos_.muestras) / qm, double(aditivos_.muestras) / qm / pantalla, aditivos_.vp_ancho,
+                  aditivos_.vp_alto,
+                  double(aditivos_.muestras) / double(std::max<uint64_t>(aditivos_.dibujos_muestreados, 1)),
+                  aditivos_.sin_cuenta, aditivos_.perdidos, aditivos_pendientes_.size());
+      // 0.1.34j (xmow_aditivos_n546)
+      if (REXCVAR_GET(xmow_aditivos_n546) || aditivos_.mitades || aditivos_.mitades_rechazadas) {
+        const double m = double(std::max<uint64_t>(aditivos_.mitades, 1));
+        const int32_t modo = REXCVAR_GET(xmow_aditivos_n546);
+        REXLOG_INFO("[xmow additive] half sprites (xmow_aditivos_n546 {} = {}, {} listed pixel shaders): halved "
+                    "{:.1f}/frame, {:.0f} -> {:.0f} indices per halved draw, color exp bias +1; listed draws not "
+                    "halved {:.1f}/frame (primitive, source, count or bias); every other not compacted by the "
+                    "renderer {:.2f}/frame",
+                    modo, modo == 1 ? "EVERY OTHER" : (modo == 2 ? "FIRST HALF" : "OFF"), metade_ps_.size(),
+                    double(aditivos_.mitades) / q, double(aditivos_.mitad_antes) / m,
+                    double(aditivos_.mitad_despues) / m, double(aditivos_.mitades_rechazadas) / q,
+                    double(aditivos_.alternos_fallidos) / q);
+      }
+      std::vector<std::pair<uint32_t, const GrupoAditivo*>> lista;
+      lista.reserve(aditivos_grupos_.size());
+      for (const auto& [ps, gr] : aditivos_grupos_) lista.emplace_back(ps, &gr);
+      const bool por_pixeles = aditivos_.muestras > 0;
+      std::sort(lista.begin(), lista.end(), [&](const auto& a, const auto& b) {
+        const uint64_t ka = por_pixeles ? a.second->muestras : a.second->dibujos + a.second->omitidos;
+        const uint64_t kb = por_pixeles ? b.second->muestras : b.second->dibujos + b.second->omitidos;
+        return ka != kb ? ka > kb : a.first < b.first;
+      });
+      for (size_t i = 0; i < lista.size() && i < 10; ++i) {
+        const GrupoAditivo& gr = *lista[i].second;
+        const uint64_t n = gr.dibujos + gr.omitidos;
+        static constexpr const char* kZ[8] = {"never", "less", "equal", "lequal", "greater", "notequal", "gequal",
+                                              "always"};
+        REXLOG_INFO("[xmow additive] ps n{} {:016X}: {:.1f}/frame (skipped {:.1f}, halved {:.1f}), {:.0f} vertices or indices per "
+                    "draw, blend {:08X}, depth {} write {}, viewport x scissor {:.0f} % of {}x{} per draw; pixels "
+                    "{:.0f}/frame, {:.0f} per draw ({} draws counted), {:.1f} % of the additive pixels",
+                    lista[i].first, gr.huella, double(n) / q, double(gr.omitidos) / q, double(gr.mitades) / q,
+                    double(gr.vertices) / double(std::max<uint64_t>(n, 1)), gr.mezcla,
+                    kZ[(gr.profundidad >> 4) & 0x7], (gr.profundidad & 0x4) ? "on" : "off",
+                    100.0 * gr.area_max / double(std::max<uint64_t>(n, 1)) / pantalla, aditivos_.vp_ancho,
+                    aditivos_.vp_alto, double(gr.muestras) / qm,
+                    double(gr.muestras) / double(std::max<uint64_t>(gr.dibujos_muestreados, 1)),
+                    gr.dibujos_muestreados,
+                    aditivos_.muestras ? 100.0 * double(gr.muestras) / double(aditivos_.muestras) : 0.0);
+      }
+    }
+    aditivos_grupos_.clear();
+    const auto vp_ancho = aditivos_.vp_ancho, vp_alto = aditivos_.vp_alto;
+    const uint64_t ultimo = aditivos_.ultimo_quadro_contado;
+    aditivos_ = {};
+    aditivos_.vp_ancho = vp_ancho;
+    aditivos_.vp_alto = vp_alto;
+    aditivos_.ultimo_quadro_contado = ultimo;
+  }
+
   // xmow_captura_ab: whether this draw belongs to the group left out for the next capture. Only color draws (mode 4)
   // with some channel written; 1, 2 and 4 only into a 7e3 target (formats 3 and 12, the scene). Group 4 = additive
   // translucents (ONE x ONE). The rotation now alternates 5 (translucent alpha blends: SRC_ALPHA x ONE_MINUS_SRC_ALPHA,
@@ -2528,6 +2801,63 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
       }
     }
 
+    // 0.1.34i: the scene pass's additive draws (EsAditivoDeEscena): counted by pixel shader with
+    // xmow_diag_aditivos_stats, left out with xmow_diag_pular_aditivos (1 = all, 2 = the listed pixel shaders). Never in
+    // the probe frame (its base-pass draws go to the probe square).
+    const int32_t pular_aditivos = REXCVAR_GET(xmow_diag_pular_aditivos);
+    const bool stats_aditivos = REXCVAR_GET(xmow_diag_aditivos_stats);
+    const int32_t modo_metade = REXCVAR_GET(xmow_aditivos_n546);  // 0.1.34j / 0.1.34k: 1 every other, 2 first half
+    const bool metade_aditivos = modo_metade != 0;
+    GrupoAditivo* grupo_aditivo = nullptr;
+    uint32_t mitad_cuenta = 0;  // 0.1.34j: the halved index count of this draw (0 = drawn whole)
+    uint32_t alterno_grupo = 0;    // 0.1.34k: indices per sprite of an every-other draw (0 = not one)
+    uint32_t alterno_esperado = 0;  // its index count after the SDK's compaction
+    if ((pular_aditivos != 0 || stats_aditivos || metade_aditivos) && !probing_ && EsAditivoDeEscena()) {
+      const bool pular = pular_aditivos == 1 || (pular_aditivos == 2 && EnListaAditivos(ps_->numero));
+      ++aditivos_.vistos;
+      if (stats_aditivos) grupo_aditivo = &ContarAditivo(pular);
+      if (pular) {
+        ++aditivos_.omitidos;
+        if (draw_tracing_) DrawTraceLine(false, "scene additive draw skipped (xmow_diag_pular_aditivos)");
+        return;
+      }
+      // 0.1.34j (xmow_aditivos_n546): the listed pixel shaders' draws keep half of their sprites, x2: 2 = the first
+      // half (the count cut), 1 = every other sprite (0.1.34k: sprites 0, 2, 4, ...; the SDK compacts the index list
+      // for this draw, PeticionDibujo::sprites_alternos, with the same guards plus DMA indices).
+      if (metade_aditivos && !msaa && EnListaMetade(ps_->numero)) {
+        const uint32_t init = Register(g::XE_GPU_REG_VGT_DRAW_INITIATOR);
+        uint32_t despues = 0;
+        if (modo_metade == 1) {
+          alterno_grupo = GrupoSprites(true);
+          if (alterno_grupo) {
+            const uint32_t grupos = (init >> 16) / alterno_grupo;
+            alterno_esperado = (grupos + 1) / 2 * alterno_grupo;
+            despues = alterno_esperado;
+          }
+        } else {
+          mitad_cuenta = CuentaMitadSprites();
+          despues = mitad_cuenta;
+        }
+        if (despues) {
+          ++aditivos_.mitades;
+          aditivos_.mitad_antes += init >> 16;
+          aditivos_.mitad_despues += despues;
+          if (grupo_aditivo) ++grupo_aditivo->mitades;
+        } else {
+          ++aditivos_.mitades_rechazadas;
+        }
+        const uint32_t clave_registro =
+            ps_->numero | (despues ? 0u : 0x80000000u) | (uint32_t(modo_metade & 0x3) << 28);
+        if (metade_registrados_.size() < 64 && metade_registrados_.insert(clave_registro).second) {
+          REXLOG_INFO("[xmow additive] half sprites ({}): ps n{} first {} draw: primitive {}, source {}, {} indices or "
+                      "vertices -> {}, render target 0 exp bias {}, outputs {:X}",
+                      modo_metade == 1 ? "every other" : "first half", ps_->numero, despues ? "halved" : "NOT halved",
+                      init & 0x3F, (init >> 6) & 0x3, init >> 16, despues,
+                      int32_t(Register(g::XE_GPU_REG_RB_COLOR_INFO) << 6) >> 26, ps_->salidas);
+        }
+      }
+    }
+
     rex::x360::PeticionDibujo request;
     request.registros = registers_.data();
     AliasScope alias(*this);
@@ -2622,9 +2952,61 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
     }
     const uint8_t clase = ClaseDelDibujo();  // 0.1.26: census of the 10 s report ([xmow census])
     ++censo_[clase];
+    // 0.1.34i (xmow_diag_aditivos_stats): on a sampled frame, the GPU's sample count around this one draw (the renderer's
+    // occlusion pairs, keys 0xFFE00000+ that no game query uses: those are physical addresses below 0x20000000).
+    const bool muestra_aditivo = grupo_aditivo && aditivos_muestreo_ && !probe &&
+                                 aditivos_en_quadro_ < kAditivosMaxPorQuadro &&
+                                 aditivos_pendientes_.size() < kAditivosMaxPendientes;
+    const uint32_t clave_aditivo = 0xFFE00000u | (aditivos_clave_ & 0xFFFFFu);
+    if (muestra_aditivo) {
+      ++aditivos_clave_;
+      destinos_->EmpezarOclusion(clave_aditivo);
+    }
+    // 0.1.34j (xmow_aditivos_n546): the halved count and render target 0's color exp bias + 1 for this draw only. The
+    // SDK reads both from the mirror at every draw (dibujos.cpp: the count from VGT_DRAW_INITIATOR, the bias into the
+    // shared constants g_ColorExpBias, uploaded when they differ); the render target key uses RB_COLOR_INFO's base
+    // alone (info & 0xFFF), so the target is the same one. The index store is looked up by address and length.
+    // 0.1.34k: every other sprite keeps the count (the SDK compacts the indices: sprites_alternos) and only takes the
+    // bias; the SDK writes the count it drew into alterno_hecho (0 = not compacted).
+    uint32_t mitad_init = 0, mitad_info = 0, alterno_hecho = 0;
+    const bool sesgo_metade = mitad_cuenta || alterno_grupo;
+    if (alterno_grupo) {
+      request.sprites_alternos = uint8_t(alterno_grupo);
+      request.sprites_alternos_resultado = &alterno_hecho;
+    }
+    if (sesgo_metade) {
+      mitad_init = registers_[g::XE_GPU_REG_VGT_DRAW_INITIATOR];
+      mitad_info = registers_[g::XE_GPU_REG_RB_COLOR_INFO];
+      const int32_t sesgo = int32_t(mitad_info << 6) >> 26;
+      if (mitad_cuenta) {
+        registers_[g::XE_GPU_REG_VGT_DRAW_INITIATOR] = (mitad_init & 0xFFFFu) | (mitad_cuenta << 16);
+      }
+      registers_[g::XE_GPU_REG_RB_COLOR_INFO] = (mitad_info & ~(0x3Fu << 20)) | ((uint32_t(sesgo + 1) & 0x3Fu) << 20);
+    }
     const uint64_t t_dibujar = NsAnillo();  // xmow 1031
     const bool drawn = destinos_->Dibujar(request);
     anillo_.dibujar += NsAnillo() - t_dibujar;
+    if (sesgo_metade) {
+      registers_[g::XE_GPU_REG_VGT_DRAW_INITIATOR] = mitad_init;
+      registers_[g::XE_GPU_REG_RB_COLOR_INFO] = mitad_info;
+    }
+    if (alterno_grupo && drawn && alterno_hecho != alterno_esperado) {
+      ++aditivos_.alternos_fallidos;
+      if (alternos_fallidos_registrados_ < 8) {
+        ++alternos_fallidos_registrados_;
+        REXLOG_WARN("[xmow additive] every other sprite: ps n{} expected {} indices, the renderer drew {} (0 = whole, "
+                    "x2 bright)",
+                    ps_->numero, alterno_esperado, alterno_hecho);
+      }
+    }
+    if (muestra_aditivo) {
+      ++aditivos_en_quadro_;
+      if (const uint64_t ticket = destinos_->TerminarOclusionAsincrona(clave_aditivo)) {
+        aditivos_pendientes_.push_back({ticket, ps_->numero, swaps_, std::chrono::steady_clock::now()});
+      } else {
+        ++aditivos_.sin_cuenta;  // not drawn by the renderer, or no free pair
+      }
+    }
     std::memset(sucias_vs_, 0, sizeof(sucias_vs_));  // xmow 1034: handed over
     std::memset(sucias_ps_, 0, sizeof(sucias_ps_));
     if (clase == kClaseInerte && drawn) ++censo_inertes_dibujados_;
@@ -4254,6 +4636,19 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
   uint64_t inertes_omitidos_ = 0;    // 0.1.29 xmow_pular_inertes, since the last 10 s report
   uint64_t tijera_1px_dibujos_ = 0;  // 0.1.29 xmow_diag_tijera_1px, since the last 10 s report
   uint64_t vacios_dibujos_ = 0;      // 0.1.30 xmow_diag_custo_dibujo = 2, since the last 10 s report
+  // 0.1.34i: the scene's additive draws (xmow_diag_pular_aditivos, xmow_diag_aditivos_stats; ring thread only)
+  std::unordered_map<uint32_t, GrupoAditivo> aditivos_grupos_;  // by pixel shader number, since the last report
+  std::deque<PendienteAditivo> aditivos_pendientes_;
+  TotalesAditivos aditivos_;
+  bool aditivos_muestreo_ = false;    // this frame is a sampled one
+  uint32_t aditivos_en_quadro_ = 0;   // sample counts taken in this frame
+  uint32_t aditivos_clave_ = 0;       // the next occlusion key's low 20 bits
+  bool aditivos_ps_leidos_ = false;
+  std::vector<uint32_t> aditivos_ps_;
+  bool metade_ps_leidos_ = false;           // 0.1.34j xmow_aditivos_metade_ps, read once
+  std::vector<uint32_t> metade_ps_;
+  std::unordered_set<uint32_t> metade_registrados_;  // pixel shaders whose first halved / refused draw was logged
+  uint32_t alternos_fallidos_registrados_ = 0;        // 0.1.34k: every-other mismatches logged (at most 8)
   int32_t volcado_pilhas_mb_ = -1;  // xmow_amostragem_volcado_mb handed to switch_perf.cpp (-1 = not yet)
   uint64_t hitch_gpu_prev_ns_ = 0;  // [xmow hitch]: GPU busy of the works read back, at the last Swap
   // 0.1.27: draws skipped while their shader's SPIR-V was being read (Draw), and [xmow hitch]'s previous values of

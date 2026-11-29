@@ -8,6 +8,7 @@ namespace xmow::cpu33 {
 void Informe(double seconds) {
   InformeParametros(seconds);
   InformeMaterial(seconds);
+  xmow::cpu34g::InformeExperimentos(seconds);  // 0.1.34g
 }
 
 }  // namespace xmow::cpu33

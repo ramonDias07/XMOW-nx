@@ -6,55 +6,67 @@ Xbox 360. O ReXGlue recompila o código PowerPC do jogo para ARM64. A camada do 
 partir dos shaders traduzidos do próprio jogo.
 
 > [!NOTE]
-> **Release 0.1.34f: NRO pronto + instalador para Windows.** Não precisa compilar nem instalar Python. O instalador
+> **Versão final 0.1.34s: NRO pronto + instalador para Windows.** Não precisa compilar nem instalar Python. O instalador
 > gera os arquivos do jogo e os shaders a partir do seu próprio disco. Veja [Instalar](#instalar) e
-> [Reportar bugs](#reportar-bugs).
+> [Reportar bugs](#reportar-bugs). Correções pequenas só atualizam o repositório e os links; build nova só se surgir algo
+> que melhore muito.
 
 [Instalar](#instalar) · [Reportar bugs](#reportar-bugs) · [Estado atual](docs/estado.md) · [Como compilar](docs/build.md) · [Capturas](#capturas-no-switch) · [Referências](docs/referencias.md) · [English overview](#english-overview)
 
 ## Instalar
 
-Na [release v0.1.34f](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34f) há dois arquivos:
-`XMOW-nx-v0.1.34f.zip` (NRO, `xmow.toml` e LEIA-ME) e `XMOW-nx-installer-v0.1.34f.zip` (instalador). O jogo não vem
+Na [release v0.1.34s](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s) há dois arquivos:
+`XMOW-nx-v0.1.34s.zip` (NRO, `xmow.toml` e LEIA-ME) e `XMOW-nx-installer-v0.1.34s.zip` (instalador). O jogo não vem
 incluído.
 
 1. Extraia o instalador e rode `xmow_setup.exe` (Windows). Informe o seu `.iso` do disco de Xbox 360 (**Uncaged
    Edition**, sem title update) ou a pasta do disco já extraído, e uma pasta de saída. Ele extrai o jogo para
    `switch\XMOW\game_root` e gera os 4 arquivos de shader a partir do seu disco, conferindo cada um. Leva de 30 a 45
    minutos e precisa de uns 10 GB livres no PC. Nada é enviado para fora.
-2. Copie para a raiz do cartão SD a pasta `switch` do `XMOW-nx-v0.1.34f.zip` e a pasta `switch` que o instalador criou.
+2. Copie para a raiz do cartão SD a pasta `switch` do `XMOW-nx-v0.1.34s.zip` e a pasta `switch` que o instalador criou.
    As duas vão para `/switch/XMOW/`.
 3. Abra por um forwarder NSP (ou pelo Homebrew Menu em modo aplicativo): o port precisa da memória inteira de
    aplicativo.
 O idioma segue o do console, como no Xbox 360 (o disco tem inglês, francês, espanhol e italiano; os outros ficam em
 inglês). Menu rápido > LANGUAGE escolhe outro, depois de reiniciar o jogo.
 
+**Vindo da 0.1.34f:** só o `shadercache_dksh_vs.bin` mudou. Rode o instalador novo com `--no-game-root` (não copia o
+jogo de novo), copie o `shadercache_dksh_vs.bin` novo por cima do antigo e troque o `XMOW.nro` e o `xmow.toml`.
+
+**Jogo mais fluido (recomendado):** as lutas pesadas são limitadas pela CPU. Com sys-clk ou HorizonOC, crie um perfil
+para este jogo com a **CPU em 1428 MHz, portátil e no dock** (foi o usado nos testes). No clock de fábrica, baixar a
+resolução interna (menu rápido > INTERNAL RESOLUTION) ajuda nas cenas pesadas. O port não muda o clock da CPU por
+enquanto.
+
+**Aviso de shaders:** quando o jogo compila um shader novo (causa das travadinhas curtas), aparece
+`NEW SHADERS: COMPILING` no canto superior esquerdo. Se incomodar, aperte START para pausar, espere
+`NEW SHADERS: DONE` e continue (compila mais rápido pausado). Menu rápido > SHADER NOTICE desliga o aviso.
+
 ## Reportar bugs
 
 Bugs podem aparecer. Se achar um, abra uma [issue](https://github.com/ramonDias07/XMOW-nx/issues/new/choose) com o
 seguinte, que é o que precisamos para corrigir:
 
-1. Ligue o log: `L + R + →` > **LOGS AND DIAGNOSTICS** > **LOG LEVEL: INFO** (salve).
-2. Repita o erro. Se for um problema de imagem, aperte `L3 + R3` na cena com o defeito.
-3. Saia do jogo e pegue a pasta `/switch/XMOW/logs/` e o seu `xmow.toml`. Se o console inteiro travou ou mostrou uma tela
-   de erro do Atmosphère, pegue também os arquivos com a data do erro em `/atmosphere/crash_reports/` e
-   `/atmosphere/fatal_reports/`.
-4. Na issue, diga a versão, a cena, o que aconteceu e o que você esperava, e anexe tudo num `.zip` (com uma foto ou
-   captura da tela, se ajudar).
-
-Depois, volte o LOG LEVEL para OFF para não perder desempenho.
+1. Anote o que aconteceu, onde (fase / área), o que você fez logo antes e se acontece de novo.
+2. Ligue o log: `L + R + →` > **LOGS AND DIAGNOSTICS** > **PLAY MODE: NO**, **LOG LEVEL: INFO**, **SAVE TO CONFIG**.
+3. Reinicie o jogo e repita o erro. Foto ou vídeo ajudam (`L3 + R3` captura a tela).
+4. Anexe num `.zip` a pasta `/switch/XMOW/logs/` inteira (com `logs/rex`), o seu `/switch/XMOW/xmow.toml`, os arquivos
+   da hora do erro em `/atmosphere/crash_reports/`, `/atmosphere/fatal_reports/` e `/atmosphere/erpt_reports/`, a
+   foto/vídeo, e diga se estava no portátil ou no dock e qual perfil de clock usava.
+5. Depois, volte para **PLAY MODE: YES** e **LOG LEVEL: OFF**.
 
 ## Estado do port
 
-Build atual: **0.1.34f** ([release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34f), testada no Switch
-físico). Mudanças desde a 0.1.16 em [release-v0.1.34f.md](docs/release-v0.1.34f.md).
+Versão final: **0.1.34s** ([release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s), testada no Switch
+físico). Mudanças desde a 0.1.16 em [release-v0.1.34f.md](docs/release-v0.1.34f.md); da 0.1.34f para a 0.1.34s, nas
+notas da [release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s).
 
 | Área | Estado |
 | --- | --- |
 | Switch físico | A primeira fase é jogável do começo ao fim, com HUD, cutscenes, áudio e menus. |
-| Desempenho | Cerca de 20 a 30 FPS com as configurações da release (resolução interna 75 %, GPU boost oficial). |
+| Desempenho | Cerca de 25 a 30 % mais FPS que a 0.1.34f nas cenas mais pesadas de GPU; lutas limitadas pela CPU (perfil de 1428 MHz recomendado). |
+| Dock | Perfil próprio automático: resolução interna 1280x720, saída 1920x1080 (2560x1440 experimental), upscaler OFF/LINEAR/CAS/FSR1. |
 | Idioma | Segue o do console (inglês, francês, espanhol ou italiano); menu rápido > LANGUAGE escolhe outro. |
-| Problema conhecido | Com LIGHTING NONE, o menu principal fica escuro ao voltar do gameplay, até a próxima fase carregar. |
 
 ## Compilar do código-fonte (opcional)
 
@@ -138,24 +150,34 @@ Veja de onde veio cada parte e o que é deste port em [Referências](docs/refere
 Xbox 360. It uses ReXGlue for static recompilation and the app layer and Deko3D renderer of
 [gears2-nx](https://github.com/VasilkovND/gears2-nx).
 
-**Install (release v0.1.34f: ready NRO + Windows installer, no building, no Python):** the
-[release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34f) has `XMOW-nx-v0.1.34f.zip` (NRO, `xmow.toml`,
-readme) and `XMOW-nx-installer-v0.1.34f.zip`. The game is not included.
+**Install (release v0.1.34s: ready NRO + Windows installer, no building, no Python):** the
+[release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s) has `XMOW-nx-v0.1.34s.zip` (NRO, `xmow.toml`,
+readme) and `XMOW-nx-installer-v0.1.34s.zip`. The game is not included.
 1. Extract the installer and run `xmow_setup.exe`. Give it your own Xbox 360 `.iso` (**Uncaged Edition**, no title
    update) or the extracted disc folder, and an output folder. It extracts the game to `switch\XMOW\game_root` and builds
    the 4 shader files from your disc, checking each one. It takes 30–45 minutes and about 10 GB free; nothing is uploaded.
-2. Copy the `switch` folder from `XMOW-nx-v0.1.34f.zip` and the `switch` folder the installer made to the root of your SD
+2. Copy the `switch` folder from `XMOW-nx-v0.1.34s.zip` and the `switch` folder the installer made to the root of your SD
    card. Both go to `/switch/XMOW/`.
 3. Open it through an NSP forwarder (or the Homebrew Menu in application mode): it needs the full application memory.
 
 The game follows the console language (English, French, Spanish or Italian; anything else plays in English). Quick menu
 (`+` and `−` together) > LANGUAGE picks another one after a restart.
 
+**This is the final version.** Small fixes only update the repository and the download links; a new build comes only if
+something that improves the game a lot turns up. Coming from 0.1.34f: only `shadercache_dksh_vs.bin` changed (run the new
+installer with `--no-game-root`), plus the new `XMOW.nro` and `xmow.toml`.
+
+**Smoother gameplay (recommended):** heavy fights are CPU-limited. With sys-clk or HorizonOC, make a profile for this
+game with the **CPU at 1428 MHz, handheld and docked**. At stock clocks, a lower internal resolution (quick menu >
+INTERNAL RESOLUTION) helps. When a new shader compiles, the top left shows `NEW SHADERS: COMPILING`; press START to
+pause until it says DONE if the stutters bother you (quick menu > SHADER NOTICE turns it off).
+
 **Reporting bugs:** bugs can show up. Please open an [issue](https://github.com/ramonDias07/XMOW-nx/issues/new/choose):
-turn the log on (`L + R + →` > LOGS AND DIAGNOSTICS > LOG LEVEL: INFO), repeat the problem (press `L3 + R3` on a visual
-glitch), then attach a `.zip` with `/switch/XMOW/logs/`, your `xmow.toml` and, if the whole console crashed, the files
-from that time in `/atmosphere/crash_reports/` and `/atmosphere/fatal_reports/`. Say the version, the scene and what
-happened. Set LOG LEVEL back to OFF afterwards.
+note what happened, where and what you did; turn the log on (`L + R + →` > LOGS AND DIAGNOSTICS > PLAY MODE: NO, LOG
+LEVEL: INFO, SAVE TO CONFIG); restart and repeat the problem (`L3 + R3` captures the screen); then attach a `.zip` with
+the whole `/switch/XMOW/logs/` folder (including `logs/rex`), your `xmow.toml`, the files from that time in
+`/atmosphere/crash_reports/`, `/atmosphere/fatal_reports/` and `/atmosphere/erpt_reports/`, the picture/video, and say
+handheld or docked and your clock profile. Set PLAY MODE: YES and LOG LEVEL: OFF afterwards.
 
 Building from source is still possible: [build guide in Portuguese](docs/build.md) · [Test history](docs/estado.md)
 

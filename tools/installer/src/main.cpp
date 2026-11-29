@@ -21,6 +21,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -558,7 +559,7 @@ int wmain(int argc, wchar_t** argv) {
     if (!cripto::Aes128Dec::SelfTest()) Erro("AES self test failed");
     const int jobs = o.jobs > 0 ? o.jobs : JobsAuto(1.0);
     const int jobs_uam = o.jobs > 0 ? o.jobs : JobsUam();
-    Log("xmow_setup 0.2: %d parallel processes (%d for the uam stages), output %s", jobs, jobs_uam, U8(o.out).c_str());
+    Log("xmow_setup 0.3 (XMOW 0.1.34s): %d parallel processes (%d for the uam stages), output %s", jobs, jobs_uam, U8(o.out).c_str());
     const auto man = CarregarManifesto(data / "manifesto.tsv");
     const auto esperado = CarregarManifesto(data / "esperado.tsv");
     std::vector<std::string> nomes;
@@ -731,9 +732,55 @@ int wmain(int argc, wchar_t** argv) {
       uint64_t id = 0;
       const std::string e = nfdk::Ler(LerArq(dest / "shadercache_dksh_fix.bin"), id, nullptr);  // same compiler id (fixed uam)
       if (!e.empty()) Erro("shadercache_dksh_fix.bin (compiler id source): " + e);
+      // 0.1.34g: the plain (not folded) vertex shader output-mask variants the console compiled itself (its logs "no esta
+      // en la cache"), data\variantes_vs_extra.tsv. Their shaders alone in a small library through the fixed ds_dksh (the
+      // console's uam), only the listed keys kept. The runtime indexes this file with CargarIndiceExtra: keys the main
+      // cache lacks are added, read from the card when first used.
+      size_t n_extra = 0;
+      {
+        const fs::path mini = work / "mini_vs", lista = data / "variantes_vs_extra.tsv";
+        fs::remove_all(mini);
+        fs::create_directories(mini / "c");
+        fs::create_directories(mini / "spirv");
+        std::set<nfdk::Chave> pedidas;
+        std::set<std::string> conts;
+        for (const auto& c : LerTsv(lista)) {
+          unsigned long long h = 0;
+          unsigned es = 0, va = 0;
+          if (c.size() < 4 || std::sscanf((c[0] + " " + c[1] + " " + c[2]).c_str(), "%llx %x %x", &h, &es, &va) != 3)
+            Erro("bad line in " + U8(lista));
+          if (!pedidas.insert(nfdk::Chave{h, es, va}).second) Erro("repeated key in " + U8(lista));
+          if (conts.insert(c[3]).second) {
+            Ligar(entrada / (c[3] + ".bin"), mini / "c" / (c[3] + ".bin"));
+            Ligar(spirv / (c[3] + ".spv"), mini / "spirv" / (c[3] + ".spv"));
+          }
+        }
+        int r = Rodar(tools / "ds_empaquetar.exe", {(mini / "c").wstring(), (mini / "spirv").wstring(), (mini / "mini.dslib").wstring()},
+                      work / "logs" / "vs_extra_empaquetar.log");
+        if (r != 0) Erro("ds_empaquetar (vs extra library) failed with code " + std::to_string(r));
+        const fs::path saida = mini / "vs_extra.bin", log = work / "logs" / "dksh_vs_extra.log";
+        r = Rodar(tools / "ds_dksh_0127.exe",
+                  {(mini / "mini.dslib").wstring(), saida.wstring(), L"--contenedores", (mini / "c").wstring(), L"--informe",
+                   (mini / "dksh.tsv").wstring(), L"--variantes", lista.wstring(), L"--hilos", std::to_wstring(jobs_uam), L"--limite",
+                   L"120", L"--max-por-proceso", L"400", L"--diario", (mini / "diarios").wstring()},
+                  log);
+        DkshOk(r, log, "ds_dksh_0127 (vs extra)");
+        uint64_t id_extra = 0;
+        nfdk::Cache extra;
+        const std::string ee = nfdk::Ler(LerArq(saida), id_extra, &extra);
+        if (!ee.empty()) Erro("vs extra cache: " + ee);
+        if (id_extra != id) Erro("vs extra cache: another compiler id");
+        for (const auto& k : pedidas) {
+          const auto it = extra.find(k);
+          if (it == extra.end() || it->second.empty())
+            Erro("vs extra key not compiled: " + std::to_string(k.huella) + " " + std::to_string(k.variante));
+          if (!cache.emplace(k, std::move(it->second)).second) Erro("vs extra key already a folded key");
+          ++n_extra;
+        }
+      }
       const Bytes b = nfdk::Montar(id, cache);
       GravarArq(dest / "shadercache_dksh_vs.bin", b.data(), b.size());
-      Log("  %zu folded DKSH", cache.size());
+      Log("  %zu folded DKSH + %zu plain vertex shader variants (data\\variantes_vs_extra.tsv)", cache.size() - n_extra, n_extra);
       Conferir(dest / "shadercache_dksh_vs.bin", esperado.at("shadercache_dksh_vs.bin"));
       feito("vs");
     }

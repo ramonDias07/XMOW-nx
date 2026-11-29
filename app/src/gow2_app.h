@@ -80,6 +80,15 @@ class XmowApp : public rex::ReXApp {
       }
     }
     paths.config_path = package_ / "xmow.toml";
+    {
+      // 0.1.34q: the menu saves through xmow.toml.tmp and, where rename cannot overwrite, moves the old file to
+      // xmow.toml.old for a moment. If the console went off in that moment, bring the old file back.
+      std::error_code ec;
+      const std::filesystem::path antiguo = paths.config_path.string() + ".old";
+      if (!std::filesystem::exists(paths.config_path, ec) && std::filesystem::is_regular_file(antiguo, ec)) {
+        std::filesystem::rename(antiguo, paths.config_path, ec);
+      }
+    }
     if (paths.user_data_root.empty()) paths.user_data_root = package_ / "userdata";
     if (paths.cache_root.empty()) paths.cache_root = package_ / "cache";
     std::error_code ec;

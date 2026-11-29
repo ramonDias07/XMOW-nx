@@ -37,14 +37,20 @@
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/memory/utils.h>
 
+#include <fmt/format.h>
+
 #if defined(__SWITCH__)
 #include <switch.h>
+// sdk-g2 src/ui/switch_perf.cpp (XMOW 0.1.34b): handle, name and CPU ticks of every thread the profiler registered.
+extern "C" size_t RexSwitchPerfTicksHilos(uint32_t* handles, char (*nombres)[32], uint64_t* ticks, size_t max);
 #endif
 
 #include "xmow_perf.h"
@@ -63,6 +69,11 @@ REXCVAR_DEFINE_BOOL(xmow_afinidade_threads, false, "XMOW",
                     "core 2, both at their own priority (0x3B, the only band Horizon time-slices); the game's main "
                     "thread is left unpinned. Off by default until measured on the console (A/B with rex_perfil). Each "
                     "thread applies it to itself (checked at every call), so turning it off releases them");
+REXCVAR_DEFINE_BOOL(xmow_main_nucleo_proprio, false, "XMOW",
+                    "EXPERIMENTAL (0.1.34h). The game's main thread (the one that runs the engine tick) alone on core 0 "
+                    "(mask 0x1); every other registered thread that may run on core 0 and elsewhere loses core 0 "
+                    "(checked again every 60 frames for new threads); threads pinned to core 0 only and the SDK's 'dk' "
+                    "shader threads are left as they are. Off gives every thread back the mask it had. Live");
 REXCVAR_DEFINE_BOOL(xmow_sem_consultas_oclusao, true, "XMOW",
                     "UE3 issues no occlusion queries: while FSceneRenderer::InitViews (sub_82606A08) runs, "
                     "GIgnoreAllOcclusionQueries (0x835E8C08, the TOGGLEOCCLUSION flag) reads 1, so every view gets "
@@ -174,7 +185,124 @@ uint64_t EsperaD3dTotalUs() { return g_esperas_total_ns.load(std::memory_order_r
 // calls: the game thread's Tick hook (xmow_resolucao_interna.cpp), the GetData hook for occlusion queries (only the UE3
 // rendering thread asks for them) and the ring loop (gow2_gpu.cpp). With the cvar turned off the thread gets back the
 // mask and priority it had.
+// xmow 0.1.34h xmow_main_nucleo_proprio (test 46: the main thread, mask 0x7, shares cores 1 and 2 with the render
+// thread (pinned to core 1, 0x3B) and the GPU ring (pinned to core 2, 0x2C) and floats everywhere; ~4 ms of preemption
+// per frame inferred). Mapping: main thread -> core 0 alone (preferred 0, mask 0x1); every other thread the profiler
+// registered (RexSwitchPerfTicksHilos: the guest XThreads, audio, kernel dispatch, timers, ...) whose mask has core 0
+// and another core loses core 0 (mask & ~1, preferred core kept when still in the mask, else -1 = don't care). Left
+// alone: threads pinned to core 0 only (moving them could break what pinned them), the SDK's "dk " shader compiler and
+// reader (they set their own masks per job), threads already off core 0 (render / ring with xmow_afinidade_threads).
+// Only the game thread calls this (from AfinarHilo(Papel::Juego), the engine tick hook), so plain statics are enough.
+// Before each change the handle is checked to still name the thread id it had (svcGetThreadId), and turning it off
+// restores a thread only while its mask is still the one set here (someone else's later change is kept).
+void MainNucleoPropio() {
+#if defined(__SWITCH__)
+  struct Movido {
+    u32 handle;
+    u64 tid;
+    s32 preferido;  // before
+    u64 mascara;    // before
+    u64 puesta;     // set here
+  };
+  static bool aplicado = false, imposible = false;
+  static s32 main_preferido = -1;
+  static u64 main_mascara = 0;
+  static u32 cuenta = 0;
+  static std::vector<Movido> movidos;
+  const bool quiere = REXCVAR_GET(xmow_main_nucleo_proprio);
+  if (!quiere) imposible = false;  // tried again when turned on again
+  if (quiere && imposible) return;
+  if (quiere == aplicado) {
+    if (!quiere || ++cuenta % 60 != 0) return;  // on: a sweep every 60 frames
+  }
+  u64 yo = 0;
+  svcGetThreadId(&yo, CUR_THREAD_HANDLE);
+  if (quiere && !aplicado) {
+    u64 proceso = 0;
+    if (R_FAILED(svcGetInfo(&proceso, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0)) || (proceso & 0x7) != 0x7 ||
+        R_FAILED(svcGetThreadCoreMask(&main_preferido, &main_mascara, CUR_THREAD_HANDLE))) {
+      REXLOG_WARN("[xmow affinity] main own core: process cores {:#x} (need 0-2) or the main thread's mask unreadable, "
+                  "not applied", proceso);
+      imposible = true;
+      return;
+    }
+    const Result rc = svcSetThreadCoreMask(CUR_THREAD_HANDLE, 0, 0x7);  // review: preferred core 0 but not pinned, so core-0-only threads (sampler, pthreads, dk) are never starved by a busy-waiting main
+    if (R_FAILED(rc)) {
+      REXLOG_WARN("[xmow affinity] main own core: pinning the main thread to core 0 failed (rc {:#x})", uint32_t(rc));
+      imposible = true;
+      return;
+    }
+    s32 prio = 0;
+    svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
+    REXLOG_INFO("[xmow affinity] main own core ON: main thread (tid {}) preferred core 0, mask 0x7, others moved off it (was preferred {}, mask {:#x}; "
+                "priority {:#x} kept)", yo, main_preferido, main_mascara, prio);
+    aplicado = true;
+    cuenta = 0;
+  }
+  if (quiere) {
+    // Sweep (now, then every 60 frames): new threads, and threads someone gave core 0 back.
+    constexpr size_t kMax = 96;
+    static u32 h[kMax];
+    static char n[kMax][32];
+    static u64 t[kMax];
+    const size_t k = RexSwitchPerfTicksHilos(h, n, t, kMax);
+    std::string nuevos, dejados;
+    size_t num_nuevos = 0;
+    for (size_t i = 0; i < k; ++i) {
+      u64 tid = 0;
+      if (R_FAILED(svcGetThreadId(&tid, h[i])) || tid == yo) continue;
+      if (std::strncmp(n[i], "dk ", 3) == 0) continue;
+      s32 pref = 0;
+      u64 mask = 0;
+      if (R_FAILED(svcGetThreadCoreMask(&pref, &mask, h[i])) || !(mask & 1)) continue;
+      auto it = std::find_if(movidos.begin(), movidos.end(), [&](const Movido& m) { return m.tid == tid; });
+      if (mask == 1) {  // pinned to core 0 only: left there
+        if (it == movidos.end() && cuenta == 0) dejados += fmt::format("{}\"{}\"", dejados.empty() ? "" : ", ", n[i]);
+        continue;
+      }
+      const u64 nueva = mask & ~u64(1);
+      const s32 pref_nueva = (pref >= 0 && (nueva & (u64(1) << pref))) ? pref : -1;
+      if (R_FAILED(svcSetThreadCoreMask(h[i], pref_nueva, nueva))) continue;
+      if (it == movidos.end()) {
+        movidos.push_back({h[i], tid, pref, mask, nueva});
+      } else {
+        it->puesta = nueva;  // the first mask seen is the one given back
+      }
+      ++num_nuevos;
+      if (nuevos.size() < 600) nuevos += fmt::format("{}\"{}\" {:#x}->{:#x}", nuevos.empty() ? "" : ", ", n[i], mask, nueva);
+    }
+    if (num_nuevos || cuenta == 0) {
+      REXLOG_INFO("[xmow affinity] main own core: {} thread(s) moved off core 0{}{}{}; {} moved in all", num_nuevos,
+                  nuevos.empty() ? "" : ": ", nuevos, dejados.empty() ? "" : "; left on core 0 only: " + dejados,
+                  movidos.size());
+    }
+    return;
+  }
+  // Off: everything back.
+  svcSetThreadCoreMask(CUR_THREAD_HANDLE, main_preferido, main_mascara);
+  size_t devueltos = 0, cambiados = 0;
+  for (const Movido& m : movidos) {
+    u64 tid = 0;
+    s32 pref = 0;
+    u64 mask = 0;
+    if (R_FAILED(svcGetThreadId(&tid, m.handle)) || tid != m.tid) continue;  // gone
+    if (R_FAILED(svcGetThreadCoreMask(&pref, &mask, m.handle))) continue;
+    if (mask != m.puesta) {
+      ++cambiados;  // changed by someone else since: kept
+      continue;
+    }
+    if (R_SUCCEEDED(svcSetThreadCoreMask(m.handle, m.preferido, m.mascara))) ++devueltos;
+  }
+  REXLOG_INFO("[xmow affinity] main own core OFF: main thread back to preferred {} mask {:#x}; {} of {} moved threads "
+              "given their mask back ({} changed by someone else since, kept)", main_preferido, main_mascara, devueltos,
+              movidos.size(), cambiados);
+  movidos.clear();
+  aplicado = false;
+#endif
+}
+
 void AfinarHilo(Papel papel) {
+  if (papel == Papel::Juego) MainNucleoPropio();  // 0.1.34h, independent of xmow_afinidade_threads
 #if defined(__SWITCH__)
   struct Estado {
     bool aplicado = false;

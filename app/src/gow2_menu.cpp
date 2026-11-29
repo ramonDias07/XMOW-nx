@@ -61,6 +61,7 @@
 #if defined(__SWITCH__)
 #include <switch.h>
 #include <rex/ui/switch_saltynx.h>
+#include <rex/ui/window_switch.h>  // 0.1.34r: g_saida_1440_recusada / g_saida_1080_recusada (the OUTPUT row's REFUSED label)
 #endif
 
 #include "gow2_menu.h"
@@ -145,7 +146,8 @@ bool MismoValor(std::string_view a, std::string_view b) {
 // Docked or handheld, as the SDK's window decides it (Reverse-NX's mode when it is active).
 bool EnBase() {
 #if defined(__SWITCH__)
-  return rex::ui::switch_saltynx::ModoBase(appletGetOperationMode() == AppletOperationMode_Console);
+  // 0.1.34r: the SDK's single docked check (the window, the internal resolution and the output trial use it too).
+  return rex::ui::switch_saltynx::EnBaseEfectiva();
 #else
   return false;
 #endif
@@ -213,6 +215,17 @@ void FijarReinicio(const std::string& nombre, const std::string& valor) {
   XMOW_LOG_CONTEXTO("[xmow menu] {}={} (R: pending until saved, applies after a restart)", nombre, valor);
 }
 
+// 0.1.34q: is this cvar an (R) row (restart only)? The language row of the quick menu is one too.
+bool EsReinicio(const std::string& nombre) {
+  if (nombre == "language") return true;
+  for (const AdvancedCategory& c : kCategories) {
+    for (const AdvancedOption& o : c.options) {
+      if (o.restart && nombre == o.cvar) return true;
+    }
+  }
+  return false;
+}
+
 // 0.1.34 (the bench, xmow_bench.cpp): a test may change only a live row of the advanced menu that this build has.
 // 0.1.34b: the value must be of the cvar's type (a float for an integer option would be cut silently); double options
 // are refused (their text form keeps 6 decimals, so the value before the test could not be put back exactly).
@@ -276,7 +289,9 @@ std::string LineaToml(const Clave& c, const std::string& valor) {
 //  - a menu key that is not in the file is appended only if its value differs from the default;
 //  - every other line (comments, other keys, tables) is kept as it was, and the file's line ending (LF / CRLF) too.
 // 0.1.33c (review F3): keys the menu shows but never stores (an image-breaking probe): written as their default.
-bool NuncaGuardar(const std::string& nombre) { return nombre == "xmow_diag_custo_dibujo"; }
+bool NuncaGuardar(const std::string& nombre) {
+  return nombre == "xmow_diag_custo_dibujo" || nombre == "xmow_diag_pular_aditivos";  // 0.1.34i: the additive skip too
+}
 
 bool EscribirConfig() {
   const Datos& d = LosDatos();
@@ -331,10 +346,53 @@ bool EscribirConfig() {
     }
     lineas.insert(lineas.begin() + std::ptrdiff_t(tabla), nuevas.begin(), nuevas.end());
   }
-  std::ofstream salida(d.config, std::ios::binary | std::ios::trunc);
-  for (const std::string& linea : lineas) salida << linea << (crlf ? "\r\n" : "\n");
-  salida.flush();
-  const bool ok = bool(salida);
+  // 0.1.34q: written to xmow.toml.tmp first and renamed over the file, so a full card or a failed write never leaves a
+  // truncated xmow.toml: the old file stays whenever the temporary one is not complete.
+  const std::filesystem::path temporal = d.config.string() + ".tmp";
+  bool ok = false;
+  {
+    std::ofstream salida(temporal, std::ios::binary | std::ios::trunc);
+    for (const std::string& linea : lineas) salida << linea << (crlf ? "\r\n" : "\n");
+    salida.flush();
+    ok = bool(salida);
+    salida.close();
+    ok = ok && !salida.fail();
+  }
+  std::error_code ec;
+  bool conservar_temporal = false;
+  if (ok) {
+    std::filesystem::rename(temporal, d.config, ec);
+    if (ec) {
+      // Horizon / newlib may refuse to rename over an existing file: move the old one aside, rename, and put the old
+      // one back if that fails too.
+      const std::filesystem::path antiguo = d.config.string() + ".old";
+      std::error_code ec2;
+      std::filesystem::remove(antiguo, ec2);
+      ec2.clear();
+      std::filesystem::rename(d.config, antiguo, ec2);
+      if (!ec2) {
+        std::error_code ec3;
+        std::filesystem::rename(temporal, d.config, ec3);
+        if (ec3) {
+          std::error_code ec4;
+          std::filesystem::rename(antiguo, d.config, ec4);
+          ok = false;
+          // If the old file could not be put back either, keep the new one as xmow.toml.tmp (the boot restores
+          // xmow.toml.old) instead of deleting it below.
+          if (ec4) conservar_temporal = true;
+        } else {
+          std::error_code ec4;
+          std::filesystem::remove(antiguo, ec4);
+        }
+      } else {
+        ok = false;
+      }
+    }
+  }
+  if (!ok && !conservar_temporal) {
+    std::error_code ec5;
+    std::filesystem::remove(temporal, ec5);
+  }
   if (ok) {
     XMOW_LOG_CONTEXTO("[xmow menu] saved {} ({} menu keys, {} of them added to the file)", d.config.string(),
                 d.claves.size(), anadidas);
@@ -349,9 +407,8 @@ bool EscribirConfig() {
 bool GuardarTodo() {
   Datos& d = LosDatos();
   for (auto& [nombre, valor] : d.pendientes) {
-    // Init-only cvars (mipmaps, compression, upload and geometry sizes...) refuse a change after start: they only go
-    // to the file. That is expected, so no warning here.
-    rex::cvar::SetFlagByName(nombre, valor);
+    // 0.1.34q: (R) rows go to the file only: the running cvar is not touched (no cvar refuses a live change by itself,
+    // and applying one mid-session crashed the game with FOG VOLUMES). They apply after a restart, as the help says.
     d.guardados[nombre] = valor;
   }
   d.pendientes.clear();
@@ -363,7 +420,11 @@ bool RestaurarTodo() {
   Datos& d = LosDatos();
   d.pendientes.clear();
   for (const Clave& c : d.claves) {
-    if (rex::cvar::SetFlagByName(c.nombre, c.defecto)) {
+    if (EsReinicio(c.nombre)) {
+      // 0.1.34q: an (R) row: the default goes to the file only, the running cvar keeps its value until a restart.
+      d.guardados[c.nombre] = c.defecto;
+      XMOW_LOG_CONTEXTO("[xmow menu] restore {}={} (R: file only, applies after a restart)", c.nombre, c.defecto);
+    } else if (rex::cvar::SetFlagByName(c.nombre, c.defecto)) {
       d.guardados.erase(c.nombre);
       XMOW_LOG_CONTEXTO("[xmow menu] restore {}={}", c.nombre, c.defecto);
     } else {
@@ -380,8 +441,10 @@ bool RestaurarTodo() {
 // =====================================================================================================================
 
 // Output heights (window_switch.cpp accepts the same lists). 612 / 480 / 360 match the internal resolutions.
-constexpr std::array<int, 7> kSalidasBase{1080, 900, 720, 612, 540, 480, 360};  // docked
-constexpr std::array<int, 5> kSalidasPortatil{720, 612, 540, 480, 360};         // handheld
+// 0.1.34r: 1440 (docked) and 1080 (handheld) are the experimental ones: bigger than the mode's native size (1080 / 720).
+constexpr std::array<int, 8> kSalidasBase{1440, 1080, 900, 720, 612, 540, 480, 360};  // docked
+constexpr std::array<int, 6> kSalidasPortatil{1080, 720, 612, 540, 480, 360};         // handheld
+constexpr int kNativaBase = 1080, kNativaPortatil = 720;  // what the SDK uses for a value that is not valid, or refused
 constexpr uint32_t kShaderNiebla = 2639;  // full screen height fog (xmow_niebla_altura; in xmow_omitir_ps: always off)
 
 std::vector<uint32_t> LeerNumeros(std::string_view lista) {
@@ -409,12 +472,15 @@ class MenuRapido {
     if (Existe("xmow_escala_interna")) filas_.push_back(kInterna);
     if (Existe("xmow_sombras")) filas_.push_back(kSombras);
     if (Existe("xmow_resolucao_saida")) filas_.push_back(kSalida);
+    if (Existe("xmow_ampliador")) filas_.push_back(kAmpliador);  // 0.1.34r
+    if (Existe("xmow_nitidez")) filas_.push_back(kNitidez);      // 0.1.34r
     if (Existe("xmow_gpu_boost")) filas_.push_back(kBoost);
     if (Existe("xmow_distancia_corte")) filas_.push_back(kDistancia);  // 0.1.28
     if (Existe("xmow_corte_pequenos")) filas_.push_back(kPequenos);    // 0.1.29 (MESH DETAIL: advanced menu only)
     if (Existe("xmow_iluminacao")) filas_.push_back(kLuzes);           // 0.1.28
     if (Existe("xmow_niebla_altura")) filas_.push_back(kNiebla);
     if (Existe("switch_contador_fps")) filas_.push_back(kFps);
+    if (Existe("switch_aviso_shaders")) filas_.push_back(kAvisoShaders);  // 0.1.34m
     if (Existe("audio_mute")) filas_.push_back(kSilencio);
     if (Existe("language")) filas_.push_back(kIdioma);  // 0.1.34f
     filas_.push_back(kGuardar);
@@ -460,7 +526,7 @@ class MenuRapido {
   }
 
  private:
-  enum Fila { kInterna, kSombras, kSalida, kBoost, kDistancia, kPequenos, kLuzes, kNiebla, kFps, kSilencio, kIdioma, kGuardar, kRestaurar };
+  enum Fila { kInterna, kSombras, kSalida, kAmpliador, kNitidez, kBoost, kDistancia, kPequenos, kLuzes, kNiebla, kFps, kAvisoShaders, kSilencio, kIdioma, kGuardar, kRestaurar };
 
   int Total() const { return int(filas_.size()); }
   Fila Actual() const { return filas_[size_t(fila_)]; }
@@ -468,11 +534,43 @@ class MenuRapido {
   static std::span<const int> Salidas() {
     return EnBase() ? std::span<const int>(kSalidasBase) : std::span<const int>(kSalidasPortatil);
   }
-  // The output height in use: a value that is not valid for the current mode is the mode's maximum (as the SDK does).
+  // 0.1.34r: the dock profile: while docked the INTERNAL and OUTPUT rows edit the dock cvars (shown with a "DOCK "
+  // prefix), otherwise the handheld ones. EnBase() is the one docked check (the SDK's). Both pairs are saved to xmow.toml
+  // independently (GuardarTodo writes every key of kQuickCvars), so the dock values persist across boots.
+  static const char* CvarInterna() { return EnBase() ? "xmow_dock_escala_interna" : "xmow_escala_interna"; }
+  static const char* CvarSalida() { return EnBase() ? "xmow_resolucao_saida" : "xmow_portatil_resolucao_saida"; }
+  static const char* PrefijoDock() { return EnBase() ? "DOCK " : ""; }
+  // Added to the help of the INTERNAL and OUTPUT rows.
+  static const char* AyudaPerfilDock() {
+    return EnBase() ? " DOCKED, THIS ROW EDITS THE DOCK PROFILE: IT IS USED AUTOMATICALLY WHEN THE CONSOLE IS DOCKED. "
+                      "HANDHELD KEEPS ITS OWN VALUE."
+                    : " HANDHELD, THIS ROW EDITS THE HANDHELD PROFILE. A SEPARATE DOCK PROFILE IS USED AUTOMATICALLY "
+                      "WHEN THE CONSOLE IS DOCKED.";
+  }
+  // The output height in use: a value that is not valid for the current mode is the mode's native size (as the SDK does:
+  // 1080 docked, 720 handheld).
   static int AlturaSalida() {
     const auto lista = Salidas();
-    const int valor = Numero("xmow_resolucao_saida");
-    return std::ranges::find(lista, valor) == lista.end() ? lista.front() : valor;
+    const int valor = Numero(CvarSalida());
+    return std::ranges::find(lista, valor) == lista.end() ? (EnBase() ? kNativaBase : kNativaPortatil) : valor;
+  }
+  // The experimental size of the current mode (docked 1440, handheld 1080).
+  static bool SalidaExperimental(int altura) { return altura == (EnBase() ? 1440 : 1080); }
+  static bool SalidaRecusada() {
+#if defined(__SWITCH__)
+    return (EnBase() ? rex::ui::g_saida_1440_recusada : rex::ui::g_saida_1080_recusada).load(std::memory_order_relaxed);
+#else
+    return false;
+#endif
+  }
+  // The row's value text: the size, plus "(EXPERIMENTAL)" for the experimental one, or "(REFUSED, 1080)" / "(REFUSED, 720)"
+  // once the system refused it (the SDK is then at the native size).
+  static std::string EtiquetaSalida(int altura) {
+    std::string texto = Resolucion(altura);
+    if (SalidaExperimental(altura)) {
+      texto += SalidaRecusada() ? (EnBase() ? " (REFUSED, 1080)" : " (REFUSED, 720)") : " (EXPERIMENTAL)";
+    }
+    return texto;
   }
   // 16:9 with the width rounded up to even, as window_switch.cpp sizes the swapchain (480 -> 854X480).
   static std::string Resolucion(int altura) { return fmt::format("{}X{}", (altura * 16 / 9 + 1) / 2 * 2, altura); }
@@ -508,9 +606,17 @@ class MenuRapido {
   std::string Linea(Fila fila) const {
     switch (fila) {
       // xmow_escala_interna is live (xmow_resolucao_interna.cpp applies it at the next game frame); xmow_sombras is latched at start (0.1.22).
-      case kInterna: return "INTERNAL RESOLUTION: " + Eleccion(kInternalScale, "xmow_escala_interna");
+      // 0.1.34r: docked, these two rows are the dock profile ("DOCK " prefix; xmow_dock_*), handheld the handheld one.
+      case kInterna: return std::string(PrefijoDock()) + "INTERNAL RESOLUTION: " + Eleccion(kInternalScale, CvarInterna());
       case kSombras: return "SHADOWS: " + Eleccion(kShadows, "xmow_sombras");
-      case kSalida: return "OUTPUT RESOLUTION: " + Resolucion(AlturaSalida());
+      case kSalida: {
+        // 44 columns with the "> " cursor: "RESOLUTION" becomes "RES" when the text with "(EXPERIMENTAL)" would not fit.
+        const std::string valor = EtiquetaSalida(AlturaSalida());
+        const std::string completo = std::string(PrefijoDock()) + "OUTPUT RESOLUTION: " + valor;
+        return completo.size() + 2 <= kColumnas ? completo : std::string(PrefijoDock()) + "OUTPUT RES: " + valor;
+      }
+      case kAmpliador: return "UPSCALER: " + Eleccion(kUpscaler, "xmow_ampliador");
+      case kNitidez: return "SHARPNESS: " + Eleccion(kSharpness, "xmow_nitidez");
       case kBoost:
         return std::string("OFFICIAL GPU BOOST: ") + SiNo(Cierto("xmow_gpu_boost")) + (EnBase() ? " (HANDHELD ONLY)" : "");
       case kDistancia: return "VIEW DISTANCE: " + Eleccion(kViewDistance, "xmow_distancia_corte");
@@ -518,6 +624,7 @@ class MenuRapido {
       case kLuzes: return "LIGHTING: " + Eleccion(kLighting, "xmow_iluminacao");
       case kNiebla: return "HEIGHT FOG: " + EstadoNiebla();
       case kFps: return std::string("FPS COUNTER: ") + SiNo(Cierto("switch_contador_fps"));
+      case kAvisoShaders: return std::string("SHADER NOTICE: ") + SiNo(Cierto("switch_aviso_shaders"));
       case kSilencio: return std::string("MUTE AUDIO: ") + SiNo(Cierto("audio_mute"));
       case kIdioma: return "LANGUAGE: " + Eleccion(kLanguage, "language");
       case kGuardar: return "SAVE AND CLOSE";
@@ -531,16 +638,31 @@ class MenuRapido {
     if (!aviso_.empty()) return aviso_;
     switch (Actual()) {
       case kInterna:
-        return "SIZE THE GAME DRAWS THE 3D VIEW AT, THEN THE GAME STRETCHES IT TO 1280X720. HUD AND TEXT STAY AT 720. "
-               "LOWER IS FASTER AND SOFTER. APPLIES AT ONCE, SAVE AND CLOSE KEEPS IT.";
+        return std::string("SIZE THE GAME DRAWS THE 3D VIEW AT, THEN THE GAME STRETCHES IT TO 1280X720. HUD AND TEXT STAY "
+                           "AT 720. LOWER IS FASTER AND SOFTER. APPLIES AT ONCE, SAVE AND CLOSE KEEPS IT.") +
+               AyudaPerfilDock();
       case kSombras:
         return "ALL = THE GAME'S SHADOWS. REDUCED = HALF SHADOW RESOLUTION AND SIMPLER FILTERING. OFF = NO DYNAMIC "
                "SHADOWS, FASTEST. APPLIES AT THE NEXT START, SAVE AND CLOSE KEEPS IT.";
-      case kSalida:
-        return EnBase() ? "SIZE OF THE IMAGE SENT TO THE SCREEN, SEPARATE FROM INTERNAL. IF IT IS BIGGER THAN "
-                          "INTERNAL IT IS STRETCHED. DOCKED 1080P LOOKS BEST. HANDHELD HAS ITS OWN LIST."
-                        : "SIZE OF THE IMAGE SENT TO THE SCREEN, SEPARATE FROM INTERNAL. IF IT IS BIGGER THAN "
-                          "INTERNAL IT IS STRETCHED. HANDHELD 720P IS NATIVE. DOCKED HAS ITS OWN LIST.";
+      case kSalida: {
+        std::string ayuda =
+            EnBase() ? "SIZE OF THE IMAGE SENT TO THE SCREEN, SEPARATE FROM INTERNAL. IF IT IS BIGGER THAN "
+                       "INTERNAL IT IS STRETCHED. DOCKED 1080P LOOKS BEST. HANDHELD HAS ITS OWN LIST."
+                     : "SIZE OF THE IMAGE SENT TO THE SCREEN, SEPARATE FROM INTERNAL. IF IT IS BIGGER THAN "
+                       "INTERNAL IT IS STRETCHED. HANDHELD 720P IS NATIVE. DOCKED HAS ITS OWN LIST.";
+        if (SalidaExperimental(AlturaSalida())) {
+          ayuda += EnBase() ? " 2560X1440: THE SWITCH SENDS AT MOST 1080P TO THE TV: THE SYSTEM SCALES IT DOWN "
+                              "(SUPERSAMPLING). FALLS BACK TO 1080 IF REFUSED."
+                            : " 1920X1080: THE SCREEN IS 720P: THE SYSTEM SCALES IT DOWN. FALLS BACK TO 720 IF REFUSED.";
+        }
+        return ayuda + AyudaPerfilDock();
+      }
+      case kAmpliador:
+        return "OFF: NO EXTRA WORK. LINEAR: SMOOTH RESIZE. CAS: SHARPENS (ALSO AT THE SAME SIZE). FSR1: EDGE-AWARE UPSCALE "
+               "TO 1080P/1440P. TURN OFF IF FPS DROPS. APPLIES AT ONCE, SAVE AND CLOSE KEEPS IT.";
+      case kNitidez:
+        return "HOW STRONG THE CAS SHARPENING IS (UPSCALER CAS, OR FSR1 WHEN IT FALLS BACK TO CAS). 0 = A PLAIN SMOOTH "
+               "RESIZE. APPLIES AT ONCE, SAVE AND CLOSE KEEPS IT.";
       case kBoost:
         return "HANDHELD ONLY. ASKS THE SYSTEM FOR ITS OFFICIAL 460 MHZ GPU MODE. DOES NOTHING DOCKED. NO OVERCLOCK. "
                "OFF BY DEFAULT.";
@@ -553,6 +675,10 @@ class MenuRapido {
                "APPLIES AT ONCE, SAVE AND CLOSE KEEPS IT.";
       case kFps:
         return "SHOWS THE FPS AND THE WORST FRAME GAP AT THE TOP LEFT. HANDY TO TEST SETTINGS, TURN OFF TO PLAY.";
+      case kAvisoShaders:
+        return "WHILE THE GAME COMPILES NEW SHADERS (THE CAUSE OF A SHORT STUTTER) THE TOP LEFT SAYS SO. PRESS START TO "
+               "PAUSE AND WAIT: PAUSED, THE COMPILE ENDS FASTER, AND IT SAYS DONE WHEN YOU CAN RESUME. WORKS WITH THE FPS "
+               "COUNTER OFF. YES BY DEFAULT.";
       case kSilencio: return "TURNS ALL SOUND OFF.";
       case kIdioma: return std::string(kAyudaLanguage);
       case kGuardar:
@@ -590,12 +716,14 @@ class MenuRapido {
     switch (Actual()) {
       // Live: the game picks the new value up at its next frame; SAVE AND CLOSE writes it to xmow.toml.
       case kInterna:
-        FijarVivo("xmow_escala_interna", SiguienteEleccion(kInternalScale, "xmow_escala_interna", direccion));
+        FijarVivo(CvarInterna(), SiguienteEleccion(kInternalScale, CvarInterna(), direccion));  // 0.1.34r: dock or handheld
         break;
       case kSombras: FijarVivo("xmow_sombras", SiguienteEleccion(kShadows, "xmow_sombras", direccion)); break;
       case kSalida:
-        FijarVivo("xmow_resolucao_saida", std::to_string(Ciclo(Salidas(), AlturaSalida(), direccion)));
+        FijarVivo(CvarSalida(), std::to_string(Ciclo(Salidas(), AlturaSalida(), direccion)));  // 0.1.34r: dock or handheld
         break;
+      case kAmpliador: FijarVivo("xmow_ampliador", SiguienteEleccion(kUpscaler, "xmow_ampliador", direccion)); break;
+      case kNitidez: FijarVivo("xmow_nitidez", SiguienteEleccion(kSharpness, "xmow_nitidez", direccion)); break;
       case kBoost: alternar("xmow_gpu_boost"); break;
       case kDistancia:
         FijarVivo("xmow_distancia_corte", SiguienteEleccion(kViewDistance, "xmow_distancia_corte", direccion));
@@ -622,6 +750,7 @@ class MenuRapido {
         break;
       }
       case kFps: alternar("switch_contador_fps"); break;
+      case kAvisoShaders: alternar("switch_aviso_shaders"); break;
       case kSilencio: alternar("audio_mute"); break;
       // 0.1.34f: read once at start (the game asks for its language at boot): kept until SAVE, applies after a restart.
       case kIdioma: FijarReinicio("language", SiguienteEleccion(kLanguage, "language", direccion)); break;
@@ -650,7 +779,17 @@ class MenuAvanzado {
   // Once, at Instalar: the categories with the options whose cvar exists (empty categories are left out).
   void Preparar() {
     categorias_.clear();
+    // 0.1.34s: the developer pages (TESTS row, CPU EXPERIMENTS and GPU EXPERIMENTS categories) show only when the
+    // developer file xmow_bench.toml sits beside XMOW.nro. Checked once here; their cvars keep working from xmow.toml.
+    std::error_code ec;
+    mostrar_pruebas_ = std::filesystem::exists(ArchivoBench(), ec);
+    REXLOG_INFO("[xmow menu] developer pages (TESTS, CPU/GPU EXPERIMENTS) {}: xmow_bench.toml {}",
+                mostrar_pruebas_ ? "shown" : "hidden", mostrar_pruebas_ ? "found" : "not found");
     for (const AdvancedCategory& c : kCategories) {
+      if (!mostrar_pruebas_ && (std::string_view(c.name) == "CPU EXPERIMENTS" ||
+                                std::string_view(c.name) == "GPU EXPERIMENTS")) {
+        continue;
+      }
       Categoria categoria{&c, {}};
       for (const AdvancedOption& o : c.options) {
         if (Existe(o.cvar)) categoria.opciones.push_back(&o);
@@ -671,7 +810,7 @@ class MenuAvanzado {
     if (nivel_ == 1) return false;
     const bool pruebas = nivel_ == 3;
     nivel_ = 1;
-    fila_ = pruebas ? Categorias() : categoria_;
+    fila_ = (pruebas && mostrar_pruebas_) ? FilaPruebas() : categoria_;
     aviso_.clear();
     Mostrar();
     return true;
@@ -681,13 +820,13 @@ class MenuAvanzado {
     aviso_.clear();
     if (nivel_ == 3) return PulsarPruebas(pulsados);
     if (nivel_ == 1) {
-      // Level 1: the categories, then TESTS (0.1.34) at index Categorias() and SAVE TO CONFIG after it.
+      // Level 1: the categories, then TESTS (0.1.34, only with xmow_bench.toml: 0.1.34s) and SAVE TO CONFIG after it.
       if (pulsados & kArriba) fila_ = Siguiente(fila_, Total1(), -1);
       if (pulsados & kAbajo) fila_ = Siguiente(fila_, Total1(), 1);
       if (pulsados & kBotonA) {
-        if (fila_ == Categorias() + 1) {
+        if (fila_ == FilaGuardar()) {
           Guardar();
-        } else if (fila_ == Categorias()) {
+        } else if (mostrar_pruebas_ && fila_ == FilaPruebas()) {
           AbrirPruebas();
         } else {
           categoria_ = fila_;
@@ -733,10 +872,13 @@ class MenuAvanzado {
   };
 
   int Categorias() const { return int(categorias_.size()); }
-  int Total1() const { return Categorias() + 2; }  // + TESTS + SAVE TO CONFIG
+  int FilaPruebas() const { return Categorias(); }  // the TESTS row (only when mostrar_pruebas_)
+  int FilaGuardar() const { return Categorias() + (mostrar_pruebas_ ? 1 : 0); }
+  int Total1() const { return Categorias() + (mostrar_pruebas_ ? 2 : 1); }  // + TESTS (if shown) + SAVE TO CONFIG
 
   // 0.1.34: the tests page (level 3), the [[test]] tables of xmow_bench.toml beside the NRO, read when it opens.
   void AbrirPruebas() {
+    if (!mostrar_pruebas_) return;
     if (xmow::bench::Activo()) {  // a live test runs (a blocking one keeps the menu closed): A on TESTS stops it
       xmow::bench::Abortar("stopped from the menu");
       aviso_ = "THE RUNNING TEST WAS STOPPED. ITS RESULTS ARE IN THE LOG.";
@@ -813,12 +955,12 @@ class MenuAvanzado {
       for (int i = 0; i < Categorias(); ++i) {
         lineas.push_back(TextoMenu(std::string(i == fila_ ? "> " : "  ") + categorias_[size_t(i)].datos->name));
       }
-      lineas.push_back(std::string(fila_ == Categorias() ? "> " : "  ") + "TESTS");
-      lineas.push_back(std::string(fila_ == Categorias() + 1 ? "> " : "  ") + "SAVE TO CONFIG");
+      if (mostrar_pruebas_) lineas.push_back(std::string(fila_ == FilaPruebas() ? "> " : "  ") + "TESTS");
+      lineas.push_back(std::string(fila_ == FilaGuardar() ? "> " : "  ") + "SAVE TO CONFIG");
       lineas.emplace_back("ARROWS: SELECT / A: OPEN / B: CLOSE");
-      ayuda = fila_ == Categorias() + 1 ? kAyudaGuardarConfig
-              : fila_ == Categorias()   ? kAyudaPruebas
-                                        : categorias_[size_t(fila_)].datos->help;
+      ayuda = fila_ == FilaGuardar()                        ? kAyudaGuardarConfig
+              : (mostrar_pruebas_ && fila_ == FilaPruebas()) ? kAyudaPruebas
+                                                             : categorias_[size_t(fila_)].datos->help;
     } else {
       const Categoria& c = categorias_[size_t(categoria_)];
       const int total = int(c.opciones.size()) + 1;  // + SAVE TO CONFIG
@@ -852,6 +994,7 @@ class MenuAvanzado {
   }
 
   std::vector<Categoria> categorias_;
+  bool mostrar_pruebas_ = false;  // 0.1.34s: xmow_bench.toml found beside the NRO (set in Preparar)
   int nivel_ = 1;
   int categoria_ = 0;
   int fila_ = 0;

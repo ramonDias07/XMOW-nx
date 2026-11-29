@@ -55,6 +55,8 @@ add_executable(xmow
     src/xmow_cpu33.cpp
     src/xmow_cpu33_params.cpp
     src/xmow_cpu33_material.cpp
+    # 0.1.34g: CPU EXPERIMENTS on the game thread (particles / HUD at half rate, native memcpy / memset).
+    src/xmow_cpu34g.cpp
     # Internal resolution (UE3 ScreenPercentage) and shadow cut on FSystemSettings after LoadFromIni
     # (xmow_escala_interna, xmow_sombras).
     src/xmow_resolucao_interna.cpp
