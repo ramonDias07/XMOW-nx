@@ -79,6 +79,7 @@
 #include <rex/ui/switch_saltynx.h>  // 0.1.34r: EnBaseEfectiva
 
 #include "xmow_bench.h"
+#include "xmow_cpu_clock.h"
 #include "xmow_perf.h"
 
 // 0.1.29: the internal resolution shown after the FPS counter (sdk-g2 src/ui/deko3d/presentador.cpp).
@@ -122,6 +123,12 @@ REXCVAR_DEFINE_INT32(xmow_dock_escala_interna, 100, "XMOW",
                      "xmow_escala_interna: 100/85/75/67/50). Used only while docked; handheld uses xmow_escala_interna. "
                      "Live: applied at the start of the next game frame, also when the console is docked or undocked")
     .range(50, 100);
+// 0.1.35: handheld only (docked keeps the dock profile). When on, the internal resolution follows the GPU clock: 100 at
+// 600 MHz or more, 75 below; xmow_escala_interna is then ignored (it stays the manual value for when this is off).
+REXCVAR_DEFINE_BOOL(xmow_escala_auto, false, "XMOW",
+                    "Handheld automatic internal resolution: GPU clock of 600 MHz or more -> 100 (1280x720), less -> 75 "
+                    "(960x540), after the new tier is seen for 5 s. Docked uses xmow_dock_escala_interna. Off = "
+                    "xmow_escala_interna. Live");
 REXCVAR_DEFINE_INT32(xmow_sombras, 0, "XMOW",
                      "Dynamic shadows: 0 = all (the game's settings), 1 = reduced (MaxShadowResolution halved, shadow "
                      "filter quality bias -1), 2 = off (DynamicShadows = False). Applied at the next start "
@@ -181,9 +188,47 @@ namespace {
 // 0.1.34r: the internal resolution asked for in the current mode: the dock profile docked, the handheld one otherwise
 // (rex::ui::switch_saltynx::EnBaseEfectiva: Reverse-NX's mode when it is active, the same call as the menu's and the
 // window's). Called from the game thread at every settings load and at the start of every frame.
+// 0.1.35 (xmow_escala_auto): the handheld tier picked from the GPU clock the clock worker reads (xmow_cpu_clock.cpp):
+// 600 MHz or more -> 100 (1280x720), less -> 75 (960x540). A new tier only counts after it was seen for 5 s, so a short
+// clock blip does not change the resolution. 0 = no tier yet (no clock read): the manual value is used.
+// 0.1.35e: GpuMhz() is the BASE GPU rate (never a rate boosted by xmow_gpu_boost_teto), so a GPU boost does not flip AUTO.
+std::atomic<int32_t> g_auto_escala{0};
+int32_t g_auto_candidata = 0;
+std::chrono::steady_clock::time_point g_auto_desde{};
+int32_t EscalaAuto() {
+  const uint32_t gpu = xmow::cpu_clock::GpuMhz();
+  if (gpu == 0) return g_auto_escala.load(std::memory_order_relaxed);
+  const int32_t quiere = gpu >= 600 ? 100 : 75;
+  const int32_t actual = g_auto_escala.load(std::memory_order_relaxed);
+  const auto ahora = std::chrono::steady_clock::now();
+  if (actual == 0) {
+    g_auto_escala.store(quiere, std::memory_order_relaxed);
+    g_auto_candidata = quiere;
+    REXLOG_WARN("[xmow res] auto: GPU {} MHz -> internal {} %", gpu, quiere);
+    return quiere;
+  }
+  if (quiere == actual) {
+    g_auto_candidata = actual;
+    return actual;
+  }
+  if (g_auto_candidata != quiere) {
+    g_auto_candidata = quiere;
+    g_auto_desde = ahora;
+  } else if (ahora - g_auto_desde >= std::chrono::seconds(5)) {
+    g_auto_escala.store(quiere, std::memory_order_relaxed);
+    REXLOG_WARN("[xmow res] auto: GPU {} MHz -> internal {} %", gpu, quiere);
+    return quiere;
+  }
+  return actual;
+}
+
 int32_t EscalaPedida() {
-  return rex::ui::switch_saltynx::EnBaseEfectiva() ? REXCVAR_GET(xmow_dock_escala_interna)
-                                                   : REXCVAR_GET(xmow_escala_interna);
+  if (rex::ui::switch_saltynx::EnBaseEfectiva()) return REXCVAR_GET(xmow_dock_escala_interna);
+  if (REXCVAR_GET(xmow_escala_auto)) {
+    const int32_t automatica = EscalaAuto();
+    if (automatica != 0) return automatica;  // 0 = no clock read yet: the manual value below
+  }
+  return REXCVAR_GET(xmow_escala_interna);
 }
 
 constexpr uint32_t kGSystemSettings = 0x836015DC;
@@ -938,6 +983,10 @@ void AlInicioDelCuadro(PPCContext& ctx, uint8_t* base) {
   rex::ui::FijarResolucionContador(uint32_t(1280 * (nuevo * 0.01f)), uint32_t(720 * (nuevo * 0.01f)));  // 0.1.29
 }
 }  // namespace
+
+// 0.1.35: the tier the automatic handheld resolution holds now (100 or 75; 0 = none yet), for the quick menu's
+// "AUTO (NOW 960X540)" row. Any thread.
+int32_t EscalaAutoAtual() { return g_auto_escala.load(std::memory_order_relaxed); }
 }  // namespace xmow::resolucao
 
 // 0.1.29 (xmow_iluminacao per map): called by gow2_gpu.cpp's package hook on the thread that opens a map package, before

@@ -55,6 +55,20 @@ constexpr SettingChoice kHitch[] = {{"0", "OFF"}, {"33", "33 MS"}, {"50", "50 MS
 // live). The same sizes as the output list (gow2_menu.cpp kSalidas*), 1080 and 900 aside.
 constexpr SettingChoice kInternalScale[] = {
     {"100", "1280X720"}, {"85", "1088X612"}, {"75", "960X540"}, {"67", "854X480"}, {"50", "640X360"}};
+// 0.1.35 (xmow_cpu_mhz, xmow_cpu_clock.cpp, live): the CPU rate set with clkrst; 0 = the system's own.
+constexpr SettingChoice kCpuMhz[] = {
+    {"0", "OFF"}, {"1224", "UP TO 1224"}, {"1428", "UP TO 1428"}, {"1581", "UP TO 1581"}, {"1785", "UP TO 1785"}};
+// 0.1.35c: the value is a CEILING; the CPU goes up to it only while the frame rate is low.
+constexpr const char* kAyudaCpuMhz =
+    "WHEN THE FRAME RATE DROPS BELOW ABOUT 27 FPS THE CPU GOES UP TO THIS CLOCK AND COMES BACK BY ITSELF AFTER 3 S (MORE HEAT "
+    "AND BATTERY ONLY WHILE IT IS NEEDED). OFF = THE PORT NEVER TOUCHES THE CPU CLOCK. IF SYS-CLK OR HORIZONOC ALREADY SETS A "
+    "CLOCK FOR THIS GAME, LEAVE IT OFF.";
+// 0.1.35e (xmow_gpu_boost_teto, xmow_cpu_clock.cpp, live): the GPU boost ceiling; 0 = off.
+constexpr SettingChoice kGpuTeto[] = {{"0", "OFF"}, {"614", "UP TO 614"}, {"768", "UP TO 768"}, {"921", "UP TO 921"}};
+constexpr const char* kAyudaGpuTeto =
+    "WHEN THE FRAME RATE DROPS AND THE GPU IS THE LIMIT (THE WATERFALL, BIG EFFECTS) THE GPU GOES UP TO THIS CLOCK AND COMES "
+    "BACK BY ITSELF AFTER 3 S. 614 BY DEFAULT IN HANDHELD; 768 IS THE DOCKED CLOCK; 921 MORE HEAT AND BATTERY. DOCKED IT ONLY "
+    "ACTS ABOVE THE DOCKED CLOCK. OFF = THE PORT KEEPS THE GPU WHERE IT IS.";
 // 0.1.34r (xmow_ampliador, SDK destinos.cpp, live): the output pass's upscaler; xmow_nitidez: the CAS sharpness.
 constexpr SettingChoice kUpscaler[] = {{"0", "OFF"}, {"1", "LINEAR"}, {"2", "CAS"}, {"3", "FSR1"}};
 constexpr SettingChoice kSharpness[] = {{"0", "0%"}, {"25", "25%"}, {"50", "50%"}, {"75", "75%"}, {"100", "100%"}};
@@ -327,6 +341,8 @@ constexpr AdvancedOption kGpuOptions[] = {
      "DOCKED. OFF BY DEFAULT."},
     {"BOOST WITH RAM 1600", "xmow_gpu_boost_ram1600",
      "OFFICIAL HANDHELD MODE GPU 460 + RAM 1600 (USED BY COMMERCIAL GAMES). CLEAN AUDIO AT STOCK CPU. APPLIES LIVE."},
+    {"CPU BOOST", "xmow_cpu_mhz", kAyudaCpuMhz, kCpuMhz},
+    {"GPU BOOST", "xmow_gpu_boost_teto", kAyudaGpuTeto, kGpuTeto},
     {"EARLY Z", "nfsmw_nativo_z_temprana", "TESTS DEPTH BEFORE SHADING SO HIDDEN PIXELS COST LESS."},
     {"SKIP INVISIBLE DRAWS", "nfsmw_nativo_saltar_invisibles", "SKIPS DRAWS THAT HAVE NO VISIBLE EFFECT."},
     {"SKIP REPEATED CLEARS", "nfsmw_nativo_saltar_borrados_repetidos", "AVOIDS CLEARING THE SAME AREA TWICE."},
@@ -500,6 +516,8 @@ constexpr const char* kQuickCvars[] = {
     "language",  // 0.1.34f
     // 0.1.34r: the dock profile (the same two rows edit these while docked), the upscaler and its sharpness.
     "xmow_dock_escala_interna", "xmow_portatil_resolucao_saida", "xmow_ampliador", "xmow_nitidez",
+    "xmow_cpu_mhz", "xmow_escala_auto",  // 0.1.35: CPU CLOCK row and the AUTO value of the handheld INTERNAL RESOLUTION row
+    "xmow_gpu_boost_teto",               // 0.1.35e: GPU BOOST row
 };
 
 }  // namespace gow2::menu::tablas

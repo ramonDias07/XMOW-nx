@@ -19,6 +19,33 @@ Na [release v0.1.34s](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.3
 `XMOW-nx-v0.1.34s.zip` (NRO, `xmow.toml` e LEIA-ME) e `XMOW-nx-installer-v0.1.34s.zip` (instalador). O jogo não vem
 incluído.
 
+**Build BOOST (0.1.35, opcional):** a mesma release tem também `XMOW-nx-v0.1.35-boost.zip`. É o mesmo jogo, com o mesmo
+instalador e os mesmos shaders; muda só o NRO (e o `xmow.toml`), que ganha um boost dinâmico de CPU e GPU no menu rápido.
+Quando o fps cai abaixo de ~27, a CPU sobe até o teto escolhido (1224/1428/1581/1785 MHz) e volta sozinha após 3 s sem
+quedas. Quando o limite é a GPU, ela sobe até o teto (614 por padrão; 768 = clock do dock; 921) e volta. Funciona por cima
+do clock que estiver valendo (o do console ou um perfil sys-clk/HorizonOC). Com os dois em OFF, fica igual à 0.1.34s.
+
+O que melhora em relação ao build sem boost (mesmas configurações; medido no teste 62, em cenas diferentes, então é uma
+estimativa):
+
+| Perfil | Métrica | Sem boost | Com boost |
+|---|---|---|---|
+| HorizonOC 1428 | fps médio | 28,58 | 29,40 (+3 %) |
+| HorizonOC 1428 | 1 % low | 17,2 | 19,9 (+16 %) |
+| HorizonOC 1428 | quadros acima de 40 ms | 9,7 % | 3,9 % (-60 %) |
+| Clock padrão 1020 | fps médio | 27,64 | 28,82 (+4 %) |
+| Clock padrão 1020 | 1 % low | 16,5 | 18,3 (+11 %) |
+| Clock padrão 1020 | quadros acima de 40 ms | 17,6 % | 8,3 % (-53 %) |
+
+Há mais calor e gasto de bateria só enquanto um boost está ativo (nas lutas, sobre um perfil de 1428, a CPU ficou em boost
+25-33 % do tempo). O build sem boost continua disponível para quem prefere os clocks intocados.
+
+> **Aviso de overclock:** o build BOOST sobe os clocks de CPU e GPU enquanto é preciso. Todos os tetos estão dentro das
+> tabelas de clock do próprio console (1785 MHz de CPU é o clock de boost do sistema; 768 MHz de GPU é o clock do dock), e
+> o port devolve o clock quando o boost termina e quando o jogo fecha. Mesmo assim, clocks mais altos significam mais calor
+> e gasto de bateria. Use por sua conta e risco: o autor não se responsabiliza por nenhum dano. Dá para desligar nos menus
+> ou usar o build sem boost.
+
 1. Extraia o instalador e rode `xmow_setup.exe` (Windows). Informe o seu `.iso` do disco de Xbox 360 (**Uncaged
    Edition**, sem title update) ou a pasta do disco já extraído, e uma pasta de saída. Ele extrai o jogo para
    `switch\XMOW\game_root` e gera os 4 arquivos de shader a partir do seu disco, conferindo cada um. Leva de 30 a 45
@@ -153,6 +180,24 @@ Xbox 360. It uses ReXGlue for static recompilation and the app layer and Deko3D 
 **Install (release v0.1.34s: ready NRO + Windows installer, no building, no Python):** the
 [release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s) has `XMOW-nx-v0.1.34s.zip` (NRO, `xmow.toml`,
 readme) and `XMOW-nx-installer-v0.1.34s.zip`. The game is not included.
+
+**Optional BOOST build (0.1.35):** the same release also has `XMOW-nx-v0.1.35-boost.zip`: same game, same installer and
+shaders, only the NRO (and `xmow.toml`) change. It adds a dynamic CPU / GPU boost in the quick menu: below ~27 fps the CPU
+goes up to the chosen ceiling (1224/1428/1581/1785 MHz) and comes back after 3 s without drops; when the GPU is the limit
+it goes up to its ceiling (614 default; 768 = docked clock; 921) and comes back. It works on top of the clock in use
+(stock or a sys-clk/HorizonOC profile). With both OFF it behaves like 0.1.34s.
+
+What it improves over the build without boost (same settings; test 62, different scenes, so an estimate): about half of
+the slow frames (over 40 ms) gone (1428 profile: 9.7 % -> 3.9 %; stock: 17.6 % -> 8.3 %); 1 % low up 11-16 % (1428:
+17.2 -> 19.9 fps; stock: 16.5 -> 18.3 fps), so heavy fights and big effects recover faster; average fps +3-4 % (it was
+already close to 30). Extra heat and battery use only while a boost is active (the CPU boost was on 25-33 % of the time in
+fights on top of a 1428 profile). The build without boost stays available for anyone who prefers the clocks untouched.
+
+> **Overclock notice:** the BOOST build raises the CPU and GPU clocks while needed. All ceilings are within the console's
+> own clock tables (1785 MHz CPU = the system's boost clock, 768 MHz GPU = the docked clock), and the clocks are given back
+> when the boost ends and when the game closes. Higher clocks mean more heat and battery use. Use at your own risk: the
+> author is not responsible for any damage. It can be turned off in the menus, or use the build without boost.
+
 1. Extract the installer and run `xmow_setup.exe`. Give it your own Xbox 360 `.iso` (**Uncaged Edition**, no title
    update) or the extracted disc folder, and an output folder. It extracts the game to `switch\XMOW\game_root` and builds
    the 4 shader files from your disc, checking each one. It takes 30–45 minutes and about 10 GB free; nothing is uploaded.

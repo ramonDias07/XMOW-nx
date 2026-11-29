@@ -36,6 +36,7 @@
 #include "gow2_cpu.h"
 #include "gow2_gpu.h"
 #include "gow2_menu.h"
+#include "xmow_cpu_clock.h"
 
 // The version (NACP and the first lines of the log), from CMake (GOW2_VERSION); the same string in both.
 #ifndef GOW2_VERSION
@@ -129,6 +130,9 @@ class XmowApp : public rex::ReXApp {
   }
 
   void OnShutdown() override {
+#if defined(__SWITCH__)
+    xmow::cpu_clock::Restaurar();  // 0.1.35: the CPU rate the system had before xmow_cpu_mhz (nothing when not set)
+#endif
     if (runtime() && runtime()->kernel_state()) gow2::menu::Desinstalar();
   }
 

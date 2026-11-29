@@ -66,7 +66,13 @@
 
 #include "gow2_menu.h"
 #include "xmow_bench.h"
+#include "xmow_cpu_clock.h"  // 0.1.35: Pausado() for the CPU CLOCK row
 #include "xmow_menu_tabelas.h"
+
+// 0.1.35: the tier the automatic handheld resolution holds now (xmow_resolucao_interna.cpp): 100, 75 or 0 = none yet.
+namespace xmow::resolucao {
+int32_t EscalaAutoAtual();
+}
 
 // 0.1.33d: a live change restarts the 10 s report windows (the port's and the renderer's in sdk-g2 destinos.cpp, the
 // profiler's in switch_perf.cpp), so each side of an A/B made with the menu open has whole windows.
@@ -475,6 +481,8 @@ class MenuRapido {
     if (Existe("xmow_ampliador")) filas_.push_back(kAmpliador);  // 0.1.34r
     if (Existe("xmow_nitidez")) filas_.push_back(kNitidez);      // 0.1.34r
     if (Existe("xmow_gpu_boost")) filas_.push_back(kBoost);
+    if (Existe("xmow_cpu_mhz")) filas_.push_back(kCpuReloj);  // 0.1.35
+    if (Existe("xmow_gpu_boost_teto")) filas_.push_back(kGpuTetoFila);  // 0.1.35e
     if (Existe("xmow_distancia_corte")) filas_.push_back(kDistancia);  // 0.1.28
     if (Existe("xmow_corte_pequenos")) filas_.push_back(kPequenos);    // 0.1.29 (MESH DETAIL: advanced menu only)
     if (Existe("xmow_iluminacao")) filas_.push_back(kLuzes);           // 0.1.28
@@ -526,7 +534,7 @@ class MenuRapido {
   }
 
  private:
-  enum Fila { kInterna, kSombras, kSalida, kAmpliador, kNitidez, kBoost, kDistancia, kPequenos, kLuzes, kNiebla, kFps, kAvisoShaders, kSilencio, kIdioma, kGuardar, kRestaurar };
+  enum Fila { kInterna, kSombras, kSalida, kAmpliador, kNitidez, kBoost, kCpuReloj, kGpuTetoFila, kDistancia, kPequenos, kLuzes, kNiebla, kFps, kAvisoShaders, kSilencio, kIdioma, kGuardar, kRestaurar };
 
   int Total() const { return int(filas_.size()); }
   Fila Actual() const { return filas_[size_t(fila_)]; }
@@ -599,6 +607,48 @@ class MenuRapido {
     const auto lista = LeerNumeros(Valor("xmow_omitir_ps"));
     return std::ranges::find(lista, kShaderNiebla) != lista.end();
   }
+  // 0.1.35: the size the automatic handheld resolution is at now, as the list's label (before the first clock read: the
+  // manual value, which is what the game uses until then).
+  static std::string EtiquetaAutoAhora() {
+    int escala = int(xmow::resolucao::EscalaAutoAtual());
+    if (escala == 0) escala = Numero("xmow_escala_interna");
+    const std::string texto = std::to_string(escala);
+    for (const SettingChoice& c : kInternalScale) {
+      if (MismoValor(c.value, texto)) return std::string(c.label);
+    }
+    return texto + "%";
+  }
+  // 0.1.35: another clock tool (sys-clk / HorizonOC) made CPU CLOCK pause itself.
+  static bool CpuPausado() {
+#if defined(__SWITCH__)
+    return xmow::cpu_clock::Pausado();
+#else
+    return false;
+#endif
+  }
+  // 0.1.35c: the CPU is held at the boost ceiling right now.
+  static bool CpuActivo() {
+#if defined(__SWITCH__)
+    return xmow::cpu_clock::Activo();
+#else
+    return false;
+#endif
+  }
+  // 0.1.35e: the GPU boost state (held at the ceiling / paused by another clock tool).
+  static bool GpuPausado() {
+#if defined(__SWITCH__)
+    return xmow::cpu_clock::GpuPausado();
+#else
+    return false;
+#endif
+  }
+  static bool GpuActivo() {
+#if defined(__SWITCH__)
+    return xmow::cpu_clock::GpuActivo();
+#else
+    return false;
+#endif
+  }
   static std::string EstadoNiebla() {
     return NieblaEnListaOmitir() ? "NO (SKIPPED SHADERS)" : Eleccion(kHeightFog, "xmow_niebla_altura");
   }
@@ -607,7 +657,11 @@ class MenuRapido {
     switch (fila) {
       // xmow_escala_interna is live (xmow_resolucao_interna.cpp applies it at the next game frame); xmow_sombras is latched at start (0.1.22).
       // 0.1.34r: docked, these two rows are the dock profile ("DOCK " prefix; xmow_dock_*), handheld the handheld one.
-      case kInterna: return std::string(PrefijoDock()) + "INTERNAL RESOLUTION: " + Eleccion(kInternalScale, CvarInterna());
+      case kInterna:
+        // 0.1.35: handheld with AUTO on: "AUTO (NOW 960X540)", the tier the GPU clock picked (the manual value until the
+        // first clock read).
+        if (!EnBase() && Cierto("xmow_escala_auto")) return "INTERNAL RESOLUTION: AUTO (NOW " + EtiquetaAutoAhora() + ")";
+        return std::string(PrefijoDock()) + "INTERNAL RESOLUTION: " + Eleccion(kInternalScale, CvarInterna());
       case kSombras: return "SHADOWS: " + Eleccion(kShadows, "xmow_sombras");
       case kSalida: {
         // 44 columns with the "> " cursor: "RESOLUTION" becomes "RES" when the text with "(EXPERIMENTAL)" would not fit.
@@ -619,6 +673,18 @@ class MenuRapido {
       case kNitidez: return "SHARPNESS: " + Eleccion(kSharpness, "xmow_nitidez");
       case kBoost:
         return std::string("OFFICIAL GPU BOOST: ") + SiNo(Cierto("xmow_gpu_boost")) + (EnBase() ? " (HANDHELD ONLY)" : "");
+      case kCpuReloj: {
+        // 0.1.35: paused = another clock tool (sys-clk / HorizonOC) sets the CPU, the port leaves it alone.
+        const std::string valor = Valor("xmow_cpu_mhz");
+        if (valor != "0" && CpuPausado()) return "CPU BOOST: " + valor + " (PAUSED: ANOTHER TOOL)";
+        // 0.1.35c: the value is a ceiling; "(ACTIVE)" while the CPU is held at it.
+        return "CPU BOOST: " + Eleccion(kCpuMhz, "xmow_cpu_mhz") + (valor != "0" && CpuActivo() ? " (ACTIVE)" : "");
+      }
+      case kGpuTetoFila: {
+        const std::string valor = Valor("xmow_gpu_boost_teto");
+        if (valor != "0" && GpuPausado()) return "GPU BOOST: " + valor + " (PAUSED: ANOTHER TOOL)";
+        return "GPU BOOST: " + Eleccion(kGpuTeto, "xmow_gpu_boost_teto") + (valor != "0" && GpuActivo() ? " (ACTIVE)" : "");
+      }
       case kDistancia: return "VIEW DISTANCE: " + Eleccion(kViewDistance, "xmow_distancia_corte");
       case kPequenos: return "SMALL OBJECTS: " + Eleccion(kSmallObjects, "xmow_corte_pequenos");
       case kLuzes: return "LIGHTING: " + Eleccion(kLighting, "xmow_iluminacao");
@@ -640,7 +706,10 @@ class MenuRapido {
       case kInterna:
         return std::string("SIZE THE GAME DRAWS THE 3D VIEW AT, THEN THE GAME STRETCHES IT TO 1280X720. HUD AND TEXT STAY "
                            "AT 720. LOWER IS FASTER AND SOFTER. APPLIES AT ONCE, SAVE AND CLOSE KEEPS IT.") +
-               AyudaPerfilDock();
+               AyudaPerfilDock() +
+               std::string(!EnBase() && Existe("xmow_escala_auto")
+                               ? " THE LAST VALUE, AUTO, PICKS 960X540 OR 1280X720 BY THE GPU CLOCK (600 MHZ OR MORE = 720)."
+                               : "");
       case kSombras:
         return "ALL = THE GAME'S SHADOWS. REDUCED = HALF SHADOW RESOLUTION AND SIMPLER FILTERING. OFF = NO DYNAMIC "
                "SHADOWS, FASTEST. APPLIES AT THE NEXT START, SAVE AND CLOSE KEEPS IT.";
@@ -666,6 +735,8 @@ class MenuRapido {
       case kBoost:
         return "HANDHELD ONLY. ASKS THE SYSTEM FOR ITS OFFICIAL 460 MHZ GPU MODE. DOES NOTHING DOCKED. NO OVERCLOCK. "
                "OFF BY DEFAULT.";
+      case kCpuReloj: return std::string(kAyudaCpuMhz);
+      case kGpuTetoFila: return std::string(kAyudaGpuTeto);
       case kDistancia: return std::string(kAyudaViewDistance);
       case kPequenos: return std::string(kAyudaSmallObjects);
       case kLuzes: return std::string(kAyudaLighting);
@@ -716,6 +787,26 @@ class MenuRapido {
     switch (Actual()) {
       // Live: the game picks the new value up at its next frame; SAVE AND CLOSE writes it to xmow.toml.
       case kInterna:
+        if (!EnBase() && Existe("xmow_escala_auto")) {
+          // 0.1.35: handheld: the fixed values, then AUTO after the last. A fixed value turns AUTO off.
+          const bool automatico = Cierto("xmow_escala_auto");
+          const int n = int(std::size(kInternalScale));
+          int indice = automatico ? n : -1;
+          if (!automatico) {
+            const std::string valor = Valor("xmow_escala_interna");
+            for (int i = 0; i < n; ++i) {
+              if (MismoValor(kInternalScale[i].value, valor)) indice = i;
+            }
+          }
+          const int nuevo = indice < 0 ? 0 : (indice + n + 1 + direccion) % (n + 1);  // a value not in the list: the first
+          if (nuevo == n) {
+            FijarVivo("xmow_escala_auto", "true");
+          } else {
+            if (automatico) FijarVivo("xmow_escala_auto", "false");
+            FijarVivo("xmow_escala_interna", std::string(kInternalScale[nuevo].value));
+          }
+          break;
+        }
         FijarVivo(CvarInterna(), SiguienteEleccion(kInternalScale, CvarInterna(), direccion));  // 0.1.34r: dock or handheld
         break;
       case kSombras: FijarVivo("xmow_sombras", SiguienteEleccion(kShadows, "xmow_sombras", direccion)); break;
@@ -725,6 +816,8 @@ class MenuRapido {
       case kAmpliador: FijarVivo("xmow_ampliador", SiguienteEleccion(kUpscaler, "xmow_ampliador", direccion)); break;
       case kNitidez: FijarVivo("xmow_nitidez", SiguienteEleccion(kSharpness, "xmow_nitidez", direccion)); break;
       case kBoost: alternar("xmow_gpu_boost"); break;
+      case kCpuReloj: FijarVivo("xmow_cpu_mhz", SiguienteEleccion(kCpuMhz, "xmow_cpu_mhz", direccion)); break;  // 0.1.35
+      case kGpuTetoFila: FijarVivo("xmow_gpu_boost_teto", SiguienteEleccion(kGpuTeto, "xmow_gpu_boost_teto", direccion)); break;  // 0.1.35e
       case kDistancia:
         FijarVivo("xmow_distancia_corte", SiguienteEleccion(kViewDistance, "xmow_distancia_corte", direccion));
         break;

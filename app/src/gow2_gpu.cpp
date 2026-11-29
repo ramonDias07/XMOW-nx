@@ -25,6 +25,7 @@
 // forever for a GPU that never reads its commands.
 
 #include "gow2_gpu.h"
+#include "xmow_cpu_clock.h"
 #include "xmow_gpu_boost.h"
 #include "xmow_perf.h"
 #include "xmow_cpu33.h"  // 0.1.33 (CPU line)
@@ -1421,6 +1422,15 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
         counter_.fetch_add(1, std::memory_order_relaxed);
 #if defined(__SWITCH__)
         if (swaps_ % 30 == 1) xmow::gpu_boost::Sondear();  // GPU boost: cvar / dock change re-check (xmow_gpu_boost.cpp)
+        if (swaps_ % 30 == 2) xmow::cpu_clock::Sondear();  // 0.1.35: starts the CPU clock / clock reader worker (xmow_cpu_clock.cpp)
+        {
+          // 0.1.35c: demand signal of the CPU boost: the interval between two Swaps (the frame time the FPS counter shows),
+          // every frame. No main-thread busy time is measured per frame (only in the 10 s report), so 0 is passed.
+          static uint64_t ultimo_swap_ns = 0;
+          const uint64_t ahora_ns = NsAnillo();
+          if (ultimo_swap_ns != 0) xmow::cpu_clock::Fotograma(0.0f, float(double(ahora_ns - ultimo_swap_ns) / 1e6));
+          ultimo_swap_ns = ahora_ns;
+        }
 #endif
         if (!depth_vs_frame_.empty()) {
           depth_vs_last_.swap(depth_vs_frame_);

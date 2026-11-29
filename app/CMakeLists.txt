@@ -49,6 +49,8 @@ add_executable(xmow
     src/xmow_game_patches.cpp
     # Official GPU boost (xmow_gpu_boost cvars; a pthread applies the apm profile).
     src/xmow_gpu_boost.cpp
+    # 0.1.35: CPU clock (xmow_cpu_mhz, clkrst per call, worker pthread) and the GPU clock read for the automatic handheld resolution.
+    src/xmow_cpu_clock.cpp
     # Direct3D's GPU spin and occlusion GetData hooks (xmow_spin_cede, xmow_consulta_inmediata).
     src/xmow_perf_hooks.cpp
     # 0.1.33: render thread CPU cuts (native RHI shader constant setters, material parameter replay) and their report.
