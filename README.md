@@ -244,6 +244,12 @@ Epic Games, Microsoft or Nintendo. No game files, shaders or keys are distribute
 own disc. You must own the original disc and make your own dump. Rights holders with a concern can open an issue, and the material will be reviewed or removed
 promptly.
 
+## Apoio / Support
+
+Se você curte o projeto e quiser apoiar / If you enjoy my work and want to support me:
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/houndbrramon)
+
 ## Aviso legal
 
 Este é um projeto de fãs, não oficial e sem fins lucrativos. **Não tem afiliação, patrocínio nem aprovação** da
