@@ -4,7 +4,7 @@
 > O port está em desenvolvimento e **ainda não é jogável**. Estas instruções servem para quem quer acompanhar,
 > testar builds de diagnóstico ou contribuir. Veja o [estado atual](estado.md).
 
-Código-fonte da build **0.1.34f**. O build parte do disco **X-Men Origins: Wolverine – Uncaged Edition (USA, Europe)** de Xbox 360, sem title update. O
+Código-fonte da build **0.1.39** (as seções 1 a 7 descrevem o fluxo base, escrito para a 0.1.34f; a seção 8 acrescenta a build PGO + LTO usada na 0.1.39). O build parte do disco **X-Men Origins: Wolverine – Uncaged Edition (USA, Europe)** de Xbox 360, sem title update. O
 arquivo de entrada é `default.xex` com SHA-256 `2f987f7ba3415bf9d1bc63bac3e671fd534eb33bb53878e816500c01bcd15378`
 (Title ID `41560816`). O código recompilado, os shaders e o NRO são gerados no seu computador a partir do seu dump.
 
@@ -31,7 +31,7 @@ Na raiz do repositório:
 python tools/prepare_sdk.py
 ```
 
-O script baixa o `rexglue-sdk-nx` no commit `f961303`, aplica `patches/rexglue-nx.patch` (camada do gears2-nx, patches 0001 a 0050, mais os patches do XMOW 1001 a 1041
+O script baixa o `rexglue-sdk-nx` no commit `f961303`, aplica `patches/rexglue-nx.patch` (camada do gears2-nx, patches 0001 a 0050, mais os patches do XMOW 1001 a 1007-1039
 em um só arquivo), roda o `tools/switch_setup.py` do próprio SDK, que busca SPIRV-Cross e uam em commits fixos e monta o
 FFmpeg do Switch, e por fim aplica `patches/uam-xmow.patch` (uma correção no uam, que só existe depois dessa etapa). O resultado fica em `sdk/`.
 
@@ -113,3 +113,58 @@ Copie `out/sd/switch/XMOW/` para `/switch/XMOW/` no cartão e acrescente a pasta
 O port precisa da memória do modo aplicativo: abra pelo Homebrew Menu segurando `R` ao iniciar um jogo, ou por um
 forwarder NSP. Logs, capturas e despejos de diagnóstico ficam em `/switch/XMOW/logs/`, `volcado_NN/` e
 `shaders_dump/`. `assets/`, `sdk/` e `out/` são resultados locais e ficam fora do Git.
+
+## 8. PGO + LTO build (0.1.39 and later; English)
+
+The 0.1.39 NRO is built with link-time optimisation (LTO) and profile-guided optimisation (PGO) of the recompiled game code
+and of the app. Both are off by default (`XMOW_SWITCH_LTO`, `XMOW_PGO` in `app/CMakeLists.txt`), so the plain build of section 6
+does not change. The code generated in section 4 must be the same for the three steps below (regenerate it only before step 1;
+the 0.1.39 release used `tools/codegen.ps1 -Lote2 -SemLocalRegs`, see the header of that script), because a profile only
+matches the exact code it was taken from. The method comes from sa2-nx and lp3-nx (GPL-3.0).
+
+All three steps use `tools/build.ps1`. `-Build <folder>` gives each step its own build folder and `-CmakeExtra` passes
+extra `-D` options to CMake (always with `-Reconfigurar`).
+
+1. **Instrumented build.** It streams its branch counters to a `pgo/` folder next to the NRO (`app/src/xmow_pgo.cpp`):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools/build.ps1 -DevkitPro <devkitpro> -Build out\build-pgo-gen `
+     -CmakeExtra '-DXMOW_PGO=generate' -Versao 0.1.39-pgo-gen -Reconfigurar
+   ```
+
+2. **Collect and merge the profile.** Copy the NRO to the console and play a representative session (the areas and
+   situations you want fast; code that is never run is compiled without a profile). The counts are written every 2 minutes and
+   when the game loses focus (HOME menu), so leave through the HOME menu. Copy `/switch/XMOW/pgo/xmow_pgo_<N>.stream` back
+   to the PC, with only the streams of this instrumented build in the folder, and merge them into `.gcda` files:
+
+   ```sh
+   python tools/pgo_merge.py <folder with the .stream files> pgo --gen-build out/build-pgo-gen/xmow.nro
+   ```
+
+   `pgo_merge.py` calls the `gcov-tool merge-stream` of devkitA64 (`DEVKITPRO` must be set) and then
+   `tools/pgo_summary.py`, which fills in the run summary that the streamed counters leave at zero (without it GCC would
+   treat every block as hot). The streams name the `.gcda` files after the build folder of the PC that made the instrumented
+   NRO, so merge on that PC. The default output folder, `pgo/` at the repository root, is `XMOW_PGO_DIR`; it must not
+   already contain `.gcda` files. Use `--all` to merge several sessions of the same instrumented build.
+
+3. **Optimised build** (PGO use + LTO). A different build folder is fine:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools/build.ps1 -DevkitPro <devkitpro> -Build out\build-pgo-use `
+     -CmakeExtra '-DXMOW_PGO=use','-DXMOW_SWITCH_LTO=ON','-DXMOW_SWITCH_LTO_JOBS=4' -Versao 0.1.39 -Reconfigurar
+   ```
+
+   `XMOW_PGO=use` adds `-fprofile-use -fprofile-correction -fno-profile-values -fprofile-partial-training -Wno-missing-profile`
+   and **`-Wno-coverage-mismatch`**: functions whose code changed since the profile was taken (here the menu functions,
+   `gow2_menu.cpp` and `xmow_menu_tabelas.h`, which were rewritten after the profile) simply compile without a profile
+   instead of stopping the build. For the recompiled game code it also sets `--param=max-inline-insns-auto=64` and
+   `--param=inline-unit-growth=12`. `XMOW_SWITCH_LTO=ON` compiles `xmow_recomp` and `xmow` with `-flto -fno-fat-lto-objects` and
+   links with `-flto=N -flto-partition=balanced -ffp-contract=off -fno-strict-aliasing` (N = `XMOW_SWITCH_LTO_JOBS`);
+   xxHash is built with `XXH_FORCE_MEMORY_ACCESS=0`. The SDK libraries are not part of the LTO. The LTO link needs a lot
+   of RAM: keep the job count at the number of threads you can feed (about 3 GB per job).
+
+   After the build, search its log for the word `mismatch`: after a correct merge it should only appear for the functions you
+   changed on purpose.
+
+Do not commit the `.gcda` profile (it is tied to the exact generated code and compiler); everything else above is in this
+repository.

@@ -33,7 +33,7 @@ extern "C" int XmowGamePatch(int id) {
 //   3  Mesh detail: the static mesh LOD pick compares LODDistanceFactor^2 * DistSq * g_xmow_lod_k2 against each LOD's
 //      [MinDrawDistanceSq, MaxDrawDistanceSq). k2 = (xmow_detalhe_malha / 100)^2: 150 = every static mesh takes the
 //      LOD it would have at 1.5x the distance (fewer triangles; fewer draws where the low LOD has fewer sections).
-REXCVAR_DEFINE_INT32(xmow_distancia_corte, 75, "XMOW",  // 0.1.30: default 75 (test 36: 75 and 50 near the same)
+REXCVAR_DEFINE_INT32(xmow_distancia_corte, 50, "XMOW",  // 0.1.30: default 75 (test 36: 75 and 50 near the same)
                      "View distance, in % of the game's: primitives with a cull distance (MaxDrawDistance) disappear at "
                      "this share of it (100 = the game, 75 = the default since 0.1.30, 50). Primitives without one are not "
                      "touched. Live")
@@ -48,7 +48,7 @@ REXCVAR_DEFINE_INT32(xmow_detalhe_malha, 100, "XMOW",
 //      radius is under a share of its distance to the view origin (View+720/724/728, perspective views only:
 //      View+732 > 0) goes to the cull branch (0x82608104), as the distance cull does. The codegen patch calls
 //      XmowCortePequeno only while g_xmow_pequeno_k2 > 0 (OFF = 0: the game's code path, nothing else read).
-REXCVAR_DEFINE_INT32(xmow_corte_pequenos, 0, "XMOW",
+REXCVAR_DEFINE_INT32(xmow_corte_pequenos, 2, "XMOW",
                      "Small object cull: objects whose bounding sphere looks smaller than a few pixels are not drawn. "
                      "0 = off (the game), 1 = LOW (radius under 0.4 % of the distance, about 4 pixels across at "
                      "960x540), 2 = HIGH (under 1 %, about 10 pixels). Live")

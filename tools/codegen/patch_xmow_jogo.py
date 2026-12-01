@@ -57,12 +57,17 @@ PATCHES = [
      "\t// stw r11,-30488(r6)\n\tREX_STORE_D_U32(ctx.r6.u32, -30488, ctx.r11.u32);\n",
      f"\t// stw r11,-30488(r6)  -- {MARK} 1: GUseTilingMode = FALSE\n"
      "\tREX_STORE_D_U32(ctx.r6.u32, -30488, XmowGamePatch(1) ? 0u : ctx.r11.u32);\n"),
+    # lote 2 (non_argument_as_local): r11 is a C++ local, so the stored value is the bare `r11`.
+    (1,
+     "\t// stw r11,-30488(r6)\n\tREX_STORE_D_U32(ctx.r6.u32, -30488, r11.u32);\n",
+     f"\t// stw r11,-30488(r6)  -- {MARK} 1: GUseTilingMode = FALSE\n"
+     "\tREX_STORE_D_U32(ctx.r6.u32, -30488, XmowGamePatch(1) ? 0u : r11.u32);\n"),
 ]
 
 # id 2: the compare after `lfs f5,44(r24)` ... `fmuls f4,f5,f5` ... `fcmpu cr6,f31,f4`, followed by the cull branch.
 RE2 = re.compile(
     r"(\t// lfs f5,44\(r24\)\r?\n(?:[^\n]*\n){1,3}?\t// fmuls f4,f5,f5\r?\n(?:[^\n]*\n){1,8}?"
-    r"\t// fcmpu cr6,f31,f4\r?\n\t)((?:ctx\.)?cr6)\.compare\(((?:ctx\.|L_)f31\.f64), ((ctx\.|L_)f4\.f64)\);"
+    r"\t// fcmpu cr6,f31,f4\r?\n\t)((?:ctx\.)?cr6)\.compare\(((?:ctx\.|L_)?f31\.f64), ((ctx\.|L_)?f4\.f64)\);"
     r"(\r?\n\t// bgt cr6,0x82608104)")
 
 
@@ -72,7 +77,7 @@ def patch2(text):
         return text, 0, True
 
     def sub(m):
-        f5 = f"{m.group(5)}f5.f64"
+        f5 = f"{m.group(5) or ''}f5.f64"
         return (f"{m.group(1)}{m.group(2)}.compare({m.group(3)}, ({f5} > 0.0 && {f5} < 262144.0) ? "
                 f"{m.group(4)} * g_xmow_corte_k2 : {m.group(4)});  // {MARK2}{m.group(6)}")
 
@@ -82,10 +87,10 @@ def patch2(text):
 
 # id 3: the two LOD range compares of the static mesh element loop (loc_826078F4).
 RE3 = re.compile(
-    r"(\t// fmuls f0,f11,f31\r?\n\t(?:ctx\.|L_)f0\.f64 = double\(float\((?:ctx\.|L_)f11\.f64 \* (?:ctx\.|L_)f31\.f64\)\);"
-    r"\r?\n(?:[^\n]*\n){1,4}?\t// fcmpu cr6,f0,f10\r?\n\t)((?:ctx\.)?cr6)\.compare\(((?:ctx\.|L_)f0\.f64), "
-    r"((?:ctx\.|L_)f10\.f64)\);(\r?\n\t// blt cr6,0x82607a3c\r?\n(?:[^\n]*\n){1,5}?\t// fcmpu cr6,f0,f11\r?\n\t)"
-    r"((?:ctx\.)?cr6)\.compare\(((?:ctx\.|L_)f0\.f64), ((?:ctx\.|L_)f11\.f64)\);")
+    r"(\t// fmuls f0,f11,f31\r?\n\t(?:ctx\.|L_)?f0\.f64 = double\(float\((?:ctx\.|L_)?f11\.f64 \* (?:ctx\.|L_)?f31\.f64\)\);"
+    r"\r?\n(?:[^\n]*\n){1,4}?\t// fcmpu cr6,f0,f10\r?\n\t)((?:ctx\.)?cr6)\.compare\(((?:ctx\.|L_)?f0\.f64), "
+    r"((?:ctx\.|L_)?f10\.f64)\);(\r?\n\t// blt cr6,0x82607a3c\r?\n(?:[^\n]*\n){1,5}?\t// fcmpu cr6,f0,f11\r?\n\t)"
+    r"((?:ctx\.)?cr6)\.compare\(((?:ctx\.|L_)?f0\.f64), ((?:ctx\.|L_)?f11\.f64)\);")
 
 
 def patch3(text):
@@ -102,7 +107,7 @@ def patch3(text):
 
 
 # id 4: the label before the frustum test of the primitive loop, followed by `addi r31,r24,40`.
-RE4 = re.compile(r"(\nloc_826077E0:\r?\n)(\t// addi r31,r24,40\r?\n\t(ctx\.|L_)r31\.s64 = (?:ctx\.|L_)r24\.s64 \+ 40;)")
+RE4 = re.compile(r"(\nloc_826077E0:\r?\n)(\t// addi r31,r24,40\r?\n\t(ctx\.|L_)?r31\.s64 = (?:ctx\.|L_)?r24\.s64 \+ 40;)")
 
 
 def patch4(text):
@@ -111,7 +116,7 @@ def patch4(text):
         return text, 0, True
 
     def sub(m):
-        p = m.group(3)
+        p = m.group(3) or ""
         ld = lambda reg, off: f"REX_LOAD_D_U32({p}{reg}.u32, {off})"
         return (f"{m.group(1)}\t// {MARK4}: a bounding sphere too small for its distance goes to the cull branch{NL}"
                 f"\tif (g_xmow_pequeno_k2 > 0.0 && XmowCortePequeno({ld('r24', 40)}, {ld('r21', 0)}, {ld('r21', 4)}, "

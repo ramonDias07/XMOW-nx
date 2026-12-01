@@ -15,7 +15,7 @@
 
 #include <switch.h>
 
-REXCVAR_DEFINE_BOOL(xmow_gpu_boost, false, "XMOW",
+REXCVAR_DEFINE_BOOL(xmow_gpu_boost, true, "XMOW",
                     "Official GPU profile of 460.8 MHz (apm), handheld only; docked it does nothing. Turning it off "
                     "restores the previous profile. Live.");
 // 0.1.28: CPU BOOST (TEST) and PEAK BOOST (TEST) of 0.1.26 removed (test 34, ANALISE.md section 3): this file

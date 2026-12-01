@@ -93,11 +93,87 @@ else()
 endif()
 
 # The version (NACP and the first lines of the log) and what the build was made from.
-set(XMOW_NRO_VERSION "0.1.34" CACHE STRING "NACP version")
+set(XMOW_NRO_VERSION "0.1.39" CACHE STRING "NACP version")
 set(GOW2_VERSION "${XMOW_NRO_VERSION}")
 # This folder is not a git repository: the build is identified by the SDK base it was made on.
-set(GOW2_COMMIT "sdk-g2.f961303+0001-0050+1001+1002+1003+1004+1005+1006+1007-1039, codegen loteA+loteB+loteC (gerador fork LoS)")
+set(GOW2_COMMIT "sdk-g2.f961303+0001-0050+1001+1002+1003+1004+1005+1006+1007-1039, codegen loteA+loteB+loteC (gerador fork LoS)+lote2 (skip_msr, nv/non-arg locals, elide_lr, fp modeless/lookahead)")
 target_compile_definitions(xmow PRIVATE GOW2_VERSION="${GOW2_VERSION}" GOW2_COMMIT="${GOW2_COMMIT}")
+
+# 0.1.37: link-time (LTO) and profile-guided (PGO) optimisation of the Switch build, from lp3-nx (app/CMakeLists.txt
+# BANJO_SWITCH_LTO / BANJO_PGO, itself from sa2-nx; GPL-3.0). Both OFF by default: the everyday build folder (bld-g2) is
+# unchanged; a release is built in folders of its own (see docs/build.md, PGO + LTO build).
+#   - XMOW_SWITCH_LTO: the recompiled game (xmow_recomp) and the app (xmow) are compiled to GIMPLE (-flto
+#     -fno-fat-lto-objects) and optimised as one program at the link (-flto=N -flto-partition=balanced). The SDK
+#     libraries stay out (lp3's SDK_OPT is a later idea). The link repeats -ffp-contract=off and -fno-strict-aliasing
+#     (LTRANS must not fuse what the compile stage kept apart) and xxHash gets XXH_FORCE_MEMORY_ACCESS=0 (a strict
+#     aliasing violation once it is inlined). -mearly-ra=none stays on compile and link (global, above).
+#   - XMOW_PGO=generate: an instrumented NRO that streams its branch counts to pgo/ next to the NRO (src/xmow_pgo.cpp;
+#     registered in a section, libgcov's exit-time files do not fit the Switch). Value profiling is off.
+#   - XMOW_PGO=use: the counts merged on the PC (tools/pgo_merge.py) from XMOW_PGO_DIR: one .gcda per object named by
+#     its path in the build folder with # for each separator (-fprofile-prefix-path), so the instrumented and the
+#     optimised builds may use different build folders. Code the sessions did not run is compiled as without a profile
+#     (-fprofile-partial-training); changed functions keep none (-Wno-coverage-mismatch). With a profile the recompiled
+#     code's inliner limits are max-inline-insns-auto 64 and inline-unit-growth 12 (sa2-nx's measurements).
+if(REXGLUE_PLATFORM_SWITCH)
+    target_sources(xmow PRIVATE src/xmow_pgo.cpp)
+    option(XMOW_SWITCH_LTO "Link-time optimisation of the game code and the app (Switch)" OFF)
+    set(XMOW_SWITCH_LTO_JOBS "4" CACHE STRING "Parallel LTRANS jobs of the Switch LTO link")
+    set(XMOW_SWITCH_INLINE_AUTO "64" CACHE STRING "max-inline-insns-auto of the game code with a profile (empty: the compiler's)")
+    set(XMOW_SWITCH_INLINE_UNIT_GROWTH "12" CACHE STRING "inline-unit-growth of the game code with a profile (empty: the compiler's)")
+    set(XMOW_PGO "" CACHE STRING "Profile-guided optimisation of the Switch build: empty, generate or use")
+    set_property(CACHE XMOW_PGO PROPERTY STRINGS "" generate use)
+    set(XMOW_PGO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../pgo" CACHE PATH "Folder of the PGO profile (.gcda files)")
+    set(_xmow_opt_targets xmow_recomp xmow)
+    if(XMOW_SWITCH_LTO)
+        set(_xmow_lto_compile -flto -fno-fat-lto-objects)
+        set(_xmow_lto_link -flto=${XMOW_SWITCH_LTO_JOBS} -flto-partition=balanced -ffp-contract=off -fno-strict-aliasing)
+        foreach(target ${_xmow_opt_targets})
+            target_compile_options(${target} PRIVATE ${_xmow_lto_compile})
+            target_compile_definitions(${target} PRIVATE XXH_FORCE_MEMORY_ACCESS=0)
+        endforeach()
+        target_link_options(xmow PRIVATE ${_xmow_lto_link})
+        message(STATUS "xmow: Switch LTO (${XMOW_SWITCH_LTO_JOBS} jobs)")
+    endif()
+    get_filename_component(_xmow_pgo_dir "${XMOW_PGO_DIR}" ABSOLUTE)
+    file(TO_NATIVE_PATH "${_xmow_pgo_dir}" _xmow_pgo_dir)
+    file(TO_NATIVE_PATH "${CMAKE_BINARY_DIR}" _xmow_pgo_prefix)
+    if(XMOW_PGO STREQUAL "generate")
+        set(_xmow_pgo "-fprofile-generate=${_xmow_pgo_dir}" "-fprofile-prefix-path=${_xmow_pgo_prefix}"
+                      -fno-profile-values -fprofile-update=single -fprofile-info-section=gcov_info)
+        target_compile_definitions(xmow PRIVATE XMOW_PGO_GENERATE=1)
+    elseif(XMOW_PGO STREQUAL "use")
+        file(GLOB _xmow_pgo_gcda "${_xmow_pgo_dir}/*.gcda")
+        if(NOT _xmow_pgo_gcda)
+            message(FATAL_ERROR "XMOW_PGO=use: no profile (.gcda files) in ${_xmow_pgo_dir}. Make one: build with "
+                    "-DXMOW_PGO=generate (see docs/build.md), play on the console, then run "
+                    "tools/pgo_merge.py on the pgo/ folder it wrote.")
+        endif()
+        # -fprofile-correction: the counts were taken without atomic updates (-fprofile-update=single) while several
+        # threads ran the same code; GCC smooths the few lost increments instead of stopping.
+        set(_xmow_pgo "-fprofile-use=${_xmow_pgo_dir}" "-fprofile-prefix-path=${_xmow_pgo_prefix}"
+                      -fprofile-correction -fno-profile-values -fprofile-partial-training -Wno-missing-profile
+                      -Wno-coverage-mismatch)
+        set(_xmow_inline_options "")
+        if(XMOW_SWITCH_INLINE_AUTO)
+            list(APPEND _xmow_inline_options --param=max-inline-insns-auto=${XMOW_SWITCH_INLINE_AUTO})
+        endif()
+        if(XMOW_SWITCH_INLINE_UNIT_GROWTH)
+            list(APPEND _xmow_inline_options --param=inline-unit-growth=${XMOW_SWITCH_INLINE_UNIT_GROWTH})
+        endif()
+        if(_xmow_inline_options)
+            target_compile_options(xmow_recomp PRIVATE ${_xmow_inline_options})
+        endif()
+    elseif(XMOW_PGO)
+        message(FATAL_ERROR "XMOW_PGO must be empty, generate or use (got ${XMOW_PGO})")
+    endif()
+    if(XMOW_PGO)
+        foreach(target ${_xmow_opt_targets})
+            target_compile_options(${target} PRIVATE ${_xmow_pgo})
+        endforeach()
+        target_link_options(xmow PRIVATE ${_xmow_pgo})
+        message(STATUS "xmow: PGO ${XMOW_PGO} (${_xmow_pgo_dir})")
+    endif()
+endif()
 
 # Nintendo Switch: xmow.nro. On the SD card: sdmc:/switch/XMOW/XMOW.nro, with game_root/ beside it
 # (src/gow2_app.h finds it there). Icon: icon.jpg (256x256 baseline JPEG, game cover cropped).

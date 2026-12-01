@@ -90,7 +90,7 @@ longjmp_address = 0x82E98800
 0x82BDF6C0 = { name = "sub_82BDF6C0" }  # pointer_scan: data pointer at 0x82000B3C (1 ref)
 0x82BEB848 = { name = "sub_82BEB848" }  # pointer_scan: data pointer at 0x820025DC (1 ref)
 0x82C1C408 = { name = "sub_82C1C408" }  # pointer_scan: data pointer at 0x82003054 (8 refs)
-0x82C4431C = { name = "sub_82C4431C" }  # pointer_scan: data pointer at 0x8223E970 (1 ref)
+0x82C4431C = { name = "sub_82C4431C", share_registers = true }  # pointer_scan: data pointer at 0x8223E970 (1 ref). Tail of sub_82C43B08 (SEH __finally, LeaveCriticalSection) that reads the parent r21/r31: needed with non_volatile_as_local (0.1.36A/B/bis1-3 read 0x60 at boot, 29/11); found by tools/codegen/tail_share_audit.py
 0x82C4432C = { name = "sub_82C4432C" }  # pointer_scan: data pointer at 0x8223E978 (1 ref)
 0x82C44338 = { name = "sub_82C44338" }  # pointer_scan: data pointer at 0x8223E980 (1 ref)
 0x82C816F0 = { name = "sub_82C816F0" }  # pointer_scan: data pointer at 0x8200C524 (1 ref)

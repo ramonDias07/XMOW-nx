@@ -2,10 +2,14 @@
 # out/codegen/generated/default.
 #   powershell -ExecutionPolicy Bypass -File tools/codegen.ps1 -Rexglue <rexglue(.exe)> [-Python <python>] [-Xex <default.xex>]
 #                                                             [-ExtraPath <dirs>] [-SemBarreiras] [-SemLocalRegs] [-SemVolatil]
-#                                                             [-GeradorAntigo]
+#                                                             [-GeradorAntigo] [-Lote2]
 # rexglue: the code generator. Default recipe (batch C): the LoS1-nx fork generator built by tools/prepare_generator.py,
 #   run with the options of app/codegen/xmow_flavor_lote1.toml. With -GeradorAntigo use the plain ReXGlue SDK 0.10 host
 #   tool instead (the 0.1.18 recipe, no flavor file).
+# -Lote2 (builds 0.1.36 and later, including 0.1.39): use app/codegen/xmow_flavor_lote2.toml instead of lote1 (lote1 plus skip_msr,
+#   non_volatile_as_local, elide_lr_stores, fp_*_modeless, fp_mode_lookahead...). The 0.1.39 release was generated with
+#   -Lote2 -SemLocalRegs. Registers read before written in function pieces are marked share_registers in app/codegen/xmow_config.toml
+#   (found with tools/codegen/read_before_write.py and tail_share_audit.py).
 # On Windows the generator's folder (and the llvm-mingw bin folder, for libunwind) must be on PATH or given with -ExtraPath.
 # Batches: A = pch_no_volatile + loop_barriers (-SemVolatil turns both off), B = patch_local_regs with the exception list
 #   app/codegen/local_regs_keep.txt (-SemLocalRegs turns it off), C = fork generator + flavor options. The 0.1.0-0.1.16
@@ -18,7 +22,8 @@ param(
     [switch]$SemBarreiras,
     [switch]$SemLocalRegs,
     [switch]$SemVolatil,
-    [switch]$GeradorAntigo
+    [switch]$GeradorAntigo,
+    [switch]$Lote2
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -51,11 +56,12 @@ if ((Get-FileHash $Xex -Algorithm SHA256).Hash -ne '2F987F7BA3415BF9D1BC63BAC3E6
 $App = Join-Path $Root 'app\codegen'
 Passo 'merge_names' "$Run `"$Tools\merge_names.py`" `"$App\xmow_manifest.toml`" `"$App\xmow_config.toml`" `"$App\names.toml`" `"$D\xmow_manifest.toml`" `"$D\xmow_config.toml`" `"$Sdk`" `"$Xex`""
 if (-not $GeradorAntigo) {
-    Copy-Item -LiteralPath "$App\xmow_flavor_lote1.toml" -Destination "$D\xmow_flavor_lote1.toml" -Force
+    $Flavor = if ($Lote2) { 'xmow_flavor_lote2.toml' } else { 'xmow_flavor_lote1.toml' }
+    Copy-Item -LiteralPath "$App\$Flavor" -Destination "$D\$Flavor" -Force
     $man = [IO.File]::ReadAllText("$D\xmow_manifest.toml")
     $old = "includes = [`n  `"xmow_config.toml`",`n]"
     if (-not $man.Contains($old)) { throw 'xmow_manifest.toml: includes block not found' }
-    $man = $man.Replace($old, "includes = [`n  `"xmow_config.toml`",`n  `"xmow_flavor_lote1.toml`",`n]")
+    $man = $man.Replace($old, "includes = [`n  `"xmow_config.toml`",`n  `"$Flavor`",`n]")
     [IO.File]::WriteAllText("$D\xmow_manifest.toml", $man, (New-Object Text.UTF8Encoding $false))
 }
 

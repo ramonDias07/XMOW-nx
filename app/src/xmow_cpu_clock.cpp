@@ -25,8 +25,8 @@
 
 #include <switch.h>
 
-REXCVAR_DEFINE_INT32(xmow_cpu_mhz, 0, "XMOW",
-                     "CPU boost CEILING in MHz (clkrst), handheld and docked: 0 = off (the port never touches the CPU clock), "
+REXCVAR_DEFINE_INT32(xmow_cpu_mhz, 1785, "XMOW",  // 0.1.36: default 1785 (was 0)
+                     "CPU boost CEILING in MHz (clkrst), handheld and docked (default 1785): 0 = off (the port never touches the CPU clock), "
                      "1224, 1428, 1581 or 1785 (any other value becomes the nearest one). The CPU stays at the system's rate "
                      "and goes up to this clock only while the frame rate is below about 27 fps; it comes back by itself 3 s "
                      "after the need ends, when set to 0 and when the game closes. If sys-clk or HorizonOC also sets the CPU "

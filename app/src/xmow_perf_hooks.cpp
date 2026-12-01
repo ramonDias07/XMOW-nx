@@ -64,7 +64,7 @@ REXCVAR_DEFINE_INT32(xmow_spin_cede_us, 200, "XMOW",
 REXCVAR_DEFINE_BOOL(xmow_consulta_inmediata, true, "XMOW",
                     "With gow2_oclusion_real = false: occlusion query GetData (sub_82B3EB08) answers 'visible' (what "
                     "the ring writes, 1000 samples per tile) at once instead of polling until the ring gets there");
-REXCVAR_DEFINE_BOOL(xmow_afinidade_threads, false, "XMOW",
+REXCVAR_DEFINE_BOOL(xmow_afinidade_threads, true, "XMOW",
                     "Hot threads pinned to their own core: the UE3 rendering thread on core 1 and the GPU ring thread on "
                     "core 2, both at their own priority (0x3B, the only band Horizon time-slices); the game's main "
                     "thread is left unpinned. Off by default until measured on the console (A/B with rex_perfil). Each "

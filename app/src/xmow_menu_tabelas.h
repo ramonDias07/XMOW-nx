@@ -1,12 +1,12 @@
-// XMOW - the data of the ADVANCED SETTINGS menu (L + R + Right), used by gow2_menu.cpp. Pattern of the shared menu template
-// (from the Budokai 3 deko port): options are DATA, not code. To
+// XMOW - the data of the menu (+ and - together), used by gow2_menu.cpp. Pattern of modelo-menu-port
+// (ports criados/modelo-menu-port/codigo/menu_avancado.h, from the Budokai 3 deko port): options are DATA, not code. To
 // expose one more cvar add one row to a table; rows whose cvar does not exist in this build are hidden at start (and
 // logged), so a table can name a cvar another part of the port has not added yet.
 //
 // Every text here is drawn with the overlay's dot font: only A-Z 0-9 space . : / ( ) - + > ! , x % ' =
 // (lower case draws as upper case; anything else, such as an underscore, a semicolon or a question mark, is BLANK).
 // Labels are cut at 44 columns with the "> " cursor and the value; help texts longer than 44 scroll in the marquee.
-// Options flagged `restart` show " (R)", keep the new value in the menu until SAVE TO CONFIG and apply after a restart.
+// Options flagged `restart` show "*" after the label (and "(NEXT START)" while pending), keep the new value in the menu until it closes and apply after a restart.
 
 #pragma once
 
@@ -22,7 +22,7 @@ struct SettingChoice {
 };
 
 // Choice lists. A cvar holding a value that is not in its list is shown raw; numbers compare numerically.
-constexpr SettingChoice kBoolean[] = {{"false", "NO"}, {"true", "YES"}};
+constexpr SettingChoice kBoolean[] = {{"false", "OFF"}, {"true", "ON"}};  // 0.1.39: ON / OFF as in Lost Planet 3
 constexpr SettingChoice kAnisotropy[] = {{"0", "DEFAULT"}, {"2", "2X"}, {"4", "4X"}, {"8", "8X"}};
 constexpr SettingChoice kPartialSubmit[] = {
     {"0", "OFF"}, {"128", "128"}, {"256", "256"}, {"512", "512"}, {"1024", "1024"}};
@@ -36,7 +36,7 @@ constexpr SettingChoice kAudioQueue[] = {{"6", "6"}, {"8", "8"}, {"10", "10"}, {
 constexpr SettingChoice kAudioWait[] = {{"true", "SIGNALED"}, {"false", "POLLING"}};
 constexpr SettingChoice kRumble[] = {{"0.25", "25%"}, {"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}};
 // xmow_vblank_hz: 60 = the video mode's refresh (the game locks to 30 fps), 120 = the game can reach 60 fps.
-constexpr SettingChoice kFrameRate[] = {{"60", "30 (ORIGINAL)"}, {"120", "UP TO 60 (EXPERIMENTAL)"}};
+constexpr SettingChoice kFrameRate[] = {{"60", "30 FPS"}, {"120", "60 FPS (EXPERIMENTAL)"}};
 constexpr SettingChoice kAudioFrames[] = {{"4", "4"}, {"8", "8"}, {"16", "16"}, {"32", "32"}};
 constexpr SettingChoice kXmaThread[] = {{"0", "REQUESTING THREAD"}, {"1", "XMA THREAD"}, {"2", "WORKER"}};
 // xmow_omitir_ps as fixed choices: nothing skipped, or the full screen height fog (pixel shader 2639 of the dslib).
@@ -45,7 +45,7 @@ constexpr SettingChoice kSkippedShaders[] = {{"", "NONE"}, {"2639", "FOG"}};
 // main menu included (0.1.20: the 360's menu is the fog's blue water look); the frontend is only detected for the log.
 constexpr SettingChoice kHeightFog[] = {{"0", "AUTO"}, {"1", "YES"}, {"2", "NO IN GAMEPLAY"}};  // 0.1.32: 2 keeps the menus' fog
 // log_level accepts trace, debug, info, warn, error, critical, off (sdk-g2/src/core/logging.cpp); the menu offers three.
-constexpr SettingChoice kLogLevel[] = {{"info", "INFO"}, {"warn", "WARNINGS"}, {"error", "ERRORS"}};
+constexpr SettingChoice kLogLevel[] = {{"off", "OFF"}, {"info", "INFO"}, {"warn", "WARNINGS"}, {"error", "ERRORS"}};
 constexpr SettingChoice kAutoCapture[] = {{"0", "OFF"}, {"5", "5 S"}, {"10", "10 S"}, {"30", "30 S"}};
 constexpr SettingChoice kTraces[] = {{"0", "0"}, {"2", "2"}, {"5", "5"}, {"20", "20"}};
 constexpr SettingChoice kDumps[] = {{"0", "0"}, {"2", "2"}, {"4", "4"}};
@@ -94,7 +94,7 @@ constexpr SettingChoice kLanguage[] = {
     {"System", "CONSOLE"}, {"English", "ENGLISH"}, {"French", "FRANCAIS"}, {"Spanish", "ESPANOL"}, {"Italian", "ITALIANO"}};
 constexpr const char* kAyudaLanguage =
     "CONSOLE = THE SWITCH'S LANGUAGE, LIKE THE XBOX 360 (ENGLISH WHEN THE GAME DOES NOT HAVE IT). THE GAME HAS ENGLISH, "
-    "FRENCH, SPANISH AND ITALIAN. SAVE AND CLOSE, THEN RESTART THE GAME.";
+    "FRENCH, SPANISH AND ITALIAN. IT IS SAVED WHEN THE MENU CLOSES: THEN RESTART THE GAME.";
 // 0.1.29 (xmow_corte_pequenos, codegen patch 4 in InitViews): objects whose bounding sphere looks a few pixels wide.
 constexpr SettingChoice kSmallObjects[] = {{"0", "OFF"}, {"1", "LOW"}, {"2", "HIGH"}};
 constexpr const char* kAyudaSmallObjects =
@@ -103,9 +103,9 @@ constexpr const char* kAyudaSmallObjects =
 // 0.1.28 (xmow_d3d_quadros_adiante, xmow_perf_hooks.cpp): how far the game's render thread may run ahead of the GPU ring.
 constexpr SettingChoice kRenderAhead[] = {{"1", "1 FRAME (ORIGINAL)"}, {"2", "2 FRAMES (TEST)"}};
 // 0.1.30 (xmow_diag_custo_dibujo, gow2_gpu.cpp): the per-draw GPU cost diagnostic.
-constexpr SettingChoice kDrawCost[] = {{"0", "NO"}, {"1", "1 PIXEL"}, {"2", "EMPTY"}, {"3", "ONE TRIANGLE"}};
+constexpr SettingChoice kDrawCost[] = {{"0", "OFF"}, {"1", "1 PIXEL"}, {"2", "EMPTY"}, {"3", "ONE TRIANGLE"}};
 constexpr SettingChoice kMaterialReplay[] = {{"0", "OFF"}, {"1", "VERIFY"}, {"2", "ON"}};  // 0.1.33
-constexpr SettingChoice kNativeParams[] = {{"0", "NO"}, {"1", "YES"}, {"2", "SELF-CHECK"}};  // 0.1.33d
+constexpr SettingChoice kNativeParams[] = {{"0", "OFF"}, {"1", "ON"}, {"2", "SELF-CHECK"}};  // 0.1.33d
 constexpr const char* kAyudaViewDistance =
     "OBJECTS THAT HAVE A CULL DISTANCE DISAPPEAR SOONER: 75% OR 50% OF THE GAME'S DISTANCE. FEWER DRAWS IN OPEN VIEWS, "
     "MORE POP IN. OBJECTS WITHOUT ONE ARE NOT TOUCHED. 100% IS THE GAME. APPLIES AT ONCE.";
@@ -118,11 +118,95 @@ struct AdvancedOption {
   const char* label;                                  // menu label, short
   const char* cvar;                                   // the cvar this row edits
   const char* help;                                   // marquee text
-  std::span<const SettingChoice> choices = kBoolean;  // default: YES/NO
-  bool restart = false;                               // true: (R), stored on SAVE TO CONFIG, applies after a restart
+  std::span<const SettingChoice> choices = kBoolean;  // default: ON/OFF
+  bool restart = false;                               // true: "*", stored when the menu closes, applies after a restart
+};
+
+// 0.1.39: the port's ORIGINAL (factory) value of every cvar whose compiled-in default was changed to the user's config
+// FACTORY SETTINGS in the menu sets these; RESTORE DEFAULTS sets the compiled-in
+// default (the user's) or the value in xmow_padrao.toml. A cvar not listed here has the same factory and compiled value.
+struct ValorFabrica {
+  const char* cvar;
+  const char* valor;
+};
+constexpr ValorFabrica kFabrica[] = {
+    {"xmow_corte_pequenos", "0"},
+    {"xmow_distancia_corte", "75"},
+    {"xmow_iluminacao", "0"},
+    {"xmow_escala_interna", "100"},
+    {"xmow_sombras", "0"},
+    {"xmow_detalle", "0"},
+    {"xmow_material_replay", "0"},
+    {"gow2_auto_volcado_primero_s", "120"},
+    {"gow2_auto_volcado_cada_s", "300"},
+    {"xmow_niebla_altura", "0"},
+    {"gow2_edram_base_escena", "-1"},
+    {"gow2_formato_escena", "-1"},
+    {"xmow_log_hitch_ms", "50"},
+    {"xmow_diag_aditivos_ps", ""},
+    {"xmow_ab_ps", "10127,1121,1917,2639,6971"},
+    {"xmow_gpu_boost", "false"},
+    {"xmow_afinidade_threads", "false"},
+    {"log_level", "info"},
+    {"log_async", "false"},
+    {"clock_no_scaling", "false"},
+    {"switch_contador_fps", "false"},
+    {"switch_atajo_contador_fps", "true"},
+    {"xmow_dk_resolve_unico", "true"},
+    {"xmow_ampliador", "0"},
+};
+
+// Choice lists of the TESTS tab (0.1.34i, gow2_gpu.cpp EsAditivoDeEscena: the scene pass's additive draws).
+constexpr SettingChoice kAdditiveSkip[] = {{"0", "OFF"}, {"1", "ALL"}, {"2", "LISTED"}};
+// 0.1.34k: xmow_aditivos_n546 0-2 (1 = every other sprite, 2 = the 0.1.34j first half, for comparison)
+constexpr SettingChoice kMistHalf[] = {{"0", "OFF"}, {"1", "EVERY OTHER"}, {"2", "FIRST HALF"}};
+
+// ---- SETTINGS (the first tab of the menu, Lost Planet 3's order; the "SETTINGS" category in kCategories) ----
+// The options the SETTINGS tab shows through the generic row (gow2_menu.cpp, MenuRapido kOpcion): FRAMERATE CAP, DYNAMIC
+// RESOLUTION, RUMBLE, XBOX BUTTON LAYOUT, SHADOWS, ENGINE DETAIL, MESH DETAIL, VIEW DISTANCE, SMALL OBJECTS, LIGHTING and
+// BOOST WITH RAM 1600. OFFICIAL GPU BOOST, CPU BOOST, GPU BOOST and HEIGHT FOG are drawn by SETTINGS' own rows (state
+// suffixes, the omitted shader list); they are listed here too so the restart lookup and the bench validation
+// (EsReinicio, ValidarBench) find them. Each option lives in one tab. The ORDER of the rows is MenuRapido::Preparar's.
+constexpr AdvancedOption kMainOptions[] = {
+    {"FRAMERATE CAP", "xmow_vblank_hz",
+     "30 FPS: THE GAME LOCKS ITSELF TO 30 BY WAITING FOR TWO SCREEN REFRESHES. 60 FPS MAKES THOSE REFRESHES TWICE AS FAST: "
+     "THE GAME CAN GO FASTER WHERE IT ALREADY HOLDS 30. EXPERIMENTAL: IF ANYTHING RUNS TOO FAST, GO BACK TO 30.",
+     kFrameRate},
+    {"DYNAMIC RESOLUTION", "xmow_resolucao_dinamica",
+     "ONE SWITCH FOR BOTH MODES (HANDHELD AND DOCKED). ON THE LEVELS, WHEN THE GPU ALONE HOLDS THE FRAME RATE UNDER 30, "
+     "THE INTERNAL RESOLUTION GOES ONE STEP BELOW THE ONE CHOSEN (100 TO 85, 85 TO 75, 75 TO 67) AND COMES BACK WHEN THERE "
+     "IS ROOM. NOTHING AT 67 OR LOWER. SOFTER IMAGE AT THE PEAKS. OFF BY DEFAULT."},
+    {"RUMBLE", "input_vibracion", "CONTROLLER VIBRATION. OFF SENDS NONE. THE STRENGTH IS ON THE CONTROLS TAB."},
+    {"XBOX BUTTON LAYOUT", "input_xbox_layout",
+     "FACE BUTTONS BY POSITION, AS ON AN XBOX 360 PAD: THE BOTTOM BUTTON IS A. OFF: BY LETTER (THE SWITCH'S A IS A). TURN "
+     "ON IF BUTTONS FEEL SWAPPED."},
+    {"SHADOWS", "xmow_sombras",
+     "ALL = THE GAME'S SHADOWS. REDUCED = HALF SHADOW RESOLUTION AND SIMPLER FILTERING. OFF = NO DYNAMIC SHADOWS, "
+     "FASTEST. APPLIES AT THE NEXT START, IT IS SAVED WHEN THE MENU CLOSES.",
+     kShadows},
+    {"ENGINE DETAIL", "xmow_detalle",
+     "FEWER OBJECTS IN OPEN VIEWS. REDUCED = LOWER DETAIL MODE, SIMPLER PARTICLES AND CHARACTERS, NO DECALS, SHORTER "
+     "FOLIAGE RANGE. LOW = ALSO NO MOTION BLUR, DEPTH OF FIELD AND LENS FLARES. APPLIES AT THE NEXT START.",
+     kDetail},
+    {"MESH DETAIL", "xmow_detalhe_malha", kAyudaMeshDetail, kMeshDetail},
+    {"VIEW DISTANCE", "xmow_distancia_corte", kAyudaViewDistance, kViewDistance},
+    {"SMALL OBJECTS", "xmow_corte_pequenos", kAyudaSmallObjects, kSmallObjects},
+    {"LIGHTING", "xmow_iluminacao", kAyudaLighting, kLighting},
+    {"HEIGHT FOG", "xmow_niebla_altura",
+     "AUTO = THE GAME'S HEIGHT FOG, DRAWN EVERYWHERE INCLUDING THE MAIN MENU (ITS BLUE WATER LOOK). YES = ALWAYS "
+     "DRAWN. NO IN GAMEPLAY = OFF ON THE LEVELS ONLY, THE TITLE AND MENUS KEEP IT. APPLIES AT ONCE.",
+     kHeightFog},
+    {"OFFICIAL GPU BOOST", "xmow_gpu_boost",
+     "HANDHELD ONLY. ASKS THE SYSTEM FOR ITS OFFICIAL 460 MHZ GPU MODE: MORE SPEED, MORE BATTERY AND HEAT. DOES NOTHING "
+     "DOCKED. NO OVERCLOCK. ON BY DEFAULT. APPLIES AT ONCE."},
+    {"BOOST WITH RAM 1600", "xmow_gpu_boost_ram1600",
+     "OFFICIAL HANDHELD MODE GPU 460 + RAM 1600 (USED BY COMMERCIAL GAMES). CLEAN AUDIO AT STOCK CPU. APPLIES LIVE."},
+    {"CPU BOOST", "xmow_cpu_mhz", kAyudaCpuMhz, kCpuMhz},
+    {"GPU BOOST", "xmow_gpu_boost_teto", kAyudaGpuTeto, kGpuTeto},
 };
 
 // ---- GRAPHICS (SDK, deko3d renderer: all read when the renderer starts) ----
+// 0.1.39: ENGINE DETAIL and MESH DETAIL moved to SETTINGS (kMainOptions).
 constexpr AdvancedOption kGraphicsOptions[] = {
     {"MIPMAPS", "nfsmw_nativo_mipmaps",
      "USES THE GAME'S SMALLER TEXTURE LEVELS FOR DISTANT SURFACES. KEEP ON. OFF IS ONLY FOR TESTS.", kBoolean, true},
@@ -131,18 +215,6 @@ constexpr AdvancedOption kGraphicsOptions[] = {
      kAnisotropy, true},
     {"GAMMA RAMP", "nfsmw_nativo_rampa_gamma",
      "APPLIES THE GAME'S GAMMA CURVE LIKE THE ORIGINAL CONSOLE. OFF MAKES MIDTONES AND SHADOWS DARKER.", kBoolean, true},
-    {"SHADOWS", "xmow_sombras",
-     "ALL = THE GAME'S SHADOWS. REDUCED = HALF SHADOW RESOLUTION AND SIMPLER FILTERING. OFF = NO DYNAMIC SHADOWS, "
-     "FASTEST. APPLIES AT THE NEXT START. SAME AS SHADOWS IN THE QUICK MENU.",
-     kShadows},
-    {"VIEW DISTANCE", "xmow_distancia_corte", kAyudaViewDistance, kViewDistance},
-    {"SMALL OBJECTS", "xmow_corte_pequenos", kAyudaSmallObjects, kSmallObjects},
-    {"MESH DETAIL", "xmow_detalhe_malha", kAyudaMeshDetail, kMeshDetail},
-    {"LIGHTING", "xmow_iluminacao", kAyudaLighting, kLighting},
-    {"DYNAMIC RESOLUTION", "xmow_resolucao_dinamica",
-     "ON THE LEVELS, WHEN THE GPU ALONE HOLDS THE FRAME RATE UNDER 30, THE INTERNAL RESOLUTION GOES ONE STEP BELOW "
-     "THE ONE CHOSEN (100 TO 85, 85 TO 75, 75 TO 67) AND COMES BACK WHEN THERE IS ROOM. NOTHING AT 67 OR LOWER. SOFTER "
-     "IMAGE AT THE PEAKS. OFF BY DEFAULT."},
     {"GAMEPLAY WITHOUT DISTORTION", "xmow_sem_distorcao",
      "YES = NO HEAT HAZE OR REFRACTION ON THE LEVELS, ONE PASS AND ONE SCENE COPY LESS (THE PORT DOES NOT SHOW ITS "
      "RESULT YET, SO NOTHING IS LOST: ABOUT 5 MS OF GPU AT THE WATERFALL). THE TITLE AND MENUS KEEP IT. YES BY DEFAULT. "
@@ -150,162 +222,167 @@ constexpr AdvancedOption kGraphicsOptions[] = {
     {"GAMEPLAY WITHOUT BLOOM", "xmow_sem_bloom",
      "YES = NO GLOW AROUND BRIGHT AREAS ON THE LEVELS. THE TITLE AND MENUS KEEP IT. OFF BY DEFAULT. APPLIES AT ONCE."},
     // 0.1.34p: GAMEPLAY WITHOUT FOG VOLUMES (xmow_sem_volumes_nevoa) removed: the game crashes with it (test 52).
-    {"ENGINE DETAIL", "xmow_detalle",
-     "FEWER OBJECTS IN OPEN VIEWS. REDUCED = LOWER DETAIL MODE, SIMPLER PARTICLES AND CHARACTERS, NO DECALS, SHORTER "
-     "FOLIAGE RANGE. LOW = ALSO NO MOTION BLUR, DEPTH OF FIELD AND LENS FLARES. APPLIES AT THE NEXT START.",
-     kDetail},
 };
 
 // ---- FRAME PACING (this port: gow2_gpu.cpp VblankLoop) ----
 constexpr AdvancedOption kPacingOptions[] = {
-    {"FRAME RATE", "xmow_vblank_hz",
-     "THE GAME LOCKS ITSELF TO 30 FPS BY WAITING FOR TWO SCREEN REFRESHES. UP TO 60 MAKES THOSE REFRESHES TWICE AS FAST. "
-     "ONLY HELPS WHERE THE GAME ALREADY HOLDS 30. EXPERIMENTAL: IF ANYTHING RUNS TOO FAST, GO BACK TO 30.",
-     kFrameRate},
     {"RENDER AHEAD", "xmow_d3d_quadros_adiante",
      "HOW FAR THE GAME'S RENDER THREAD MAY RUN AHEAD OF THE GPU THREAD. 2 FRAMES LETS IT START THE NEXT FRAME WHILE THE "
      "GPU THREAD FINISHES THE LAST ONE: FASTER IN HEAVY SCENES, ONE FRAME MORE INPUT DELAY. TEST: IF ANYTHING FLICKERS OR "
      "BREAKS, GO BACK TO 1. APPLIES AT ONCE.",
      kRenderAhead},
+    {"RING WAKE ONCE", "xmow_ring_wake_once",
+     "TEST. THE RENDER THREAD NO LONGER WAITS ON THE GPU RING'S LOCK WHILE THE RING THREAD WAKES UP. SAME IMAGE. OFF "
+     "(DEFAULT) IS AS 0.1.32. APPLIES AT ONCE."},
     {"NATIVE SHADER PARAMETERS", "xmow_native_shader_params",
      "THE GAME'S SHADER CONSTANT SETTERS RUN AS NATIVE CODE INSTEAD OF THE TRANSLATED ONE: THE SAME BYTES TO THE SAME "
      "PLACES, LESS RENDER THREAD WORK PER DRAW. YES BY DEFAULT. NO IS AS 0.1.32. SELF-CHECK RUNS THE TRANSLATED CODE AND "
      "WRITES TO THE LOG WHETHER THE NATIVE ONE WOULD HAVE WRITTEN THE SAME (SLOWER). APPLIES AT ONCE.",
      kNativeParams},
-    {"RING WAKE ONCE", "xmow_ring_wake_once",
-     "TEST. THE RENDER THREAD NO LONGER WAITS ON THE GPU RING'S LOCK WHILE THE RING THREAD WAKES UP. SAME IMAGE. OFF "
-     "(DEFAULT) IS AS 0.1.32. APPLIES AT ONCE."},
     {"MATERIAL PARAMETER REPLAY", "xmow_material_replay",
      "TEST. EACH MATERIAL'S SHADER PARAMETERS ARE WORKED OUT ONCE PER FRAME AND REPLAYED FOR THE OTHER OBJECTS THAT USE "
      "IT. VERIFY CHANGES NOTHING AND WRITES TO THE LOG WHETHER REPLAYING WOULD BE EXACT. ON IS THE FAST MODE, ONLY "
-     "AFTER A CLEAN VERIFY. OFF (DEFAULT) IS AS 0.1.32. APPLIES AT THE NEXT FRAME.",
+     "AFTER A CLEAN VERIFY. OFF IS AS 0.1.32. ON BY DEFAULT. APPLIES AT THE NEXT FRAME.",
      kMaterialReplay},
     {"NATIVE D3D STATE COPY", "xmow_d3d_nativo",
      "TEST. THE GAME'S DIRECT3D COPIES ITS CHANGED SHADER CONSTANTS AND RENDER STATES INTO ITS COMMAND BUFFER WITH NATIVE "
      "CODE INSTEAD OF THE TRANSLATED ONE: THE SAME WORDS AT THE SAME PLACES, LESS RENDER THREAD WORK PER DRAW. ON BY "
      "DEFAULT SINCE 0.1.32. OFF IS AS 0.1.29. APPLIES AT ONCE."},
-    {"AUDIO WAIT", "xmow_espera_multipla_aviso",
-     "SIGNALED (DEFAULT): THE AUDIO THREAD SLEEPS UNTIL IT HAS WORK. POLLING: OLD WAY, WAKES 10,000 TIMES A SECOND.",
-     kAudioWait},
+    {"YIELD WHILE WAITING FOR GPU", "xmow_spin_cede",
+     "WHEN THE GAME SPINS WAITING FOR THE GPU RING, THE THREAD WAITS FOR PROGRESS INSTEAD OF BURNING THE CORE. OFF SPINS "
+     "LIKE THE ORIGINAL."},
+    {"FAST READ POINTER", "xmow_anillo_rptr_rapido",
+     "THE RING GIVES THE READ POINTER BACK TO THE GAME EARLIER (BEFORE WAITING AND AT THE END OF EACH BATCH) AND WAKES THREADS THAT WAIT IN THE GPU SPIN. OFF IS THE OLD TIMING."},
+    {"THREAD CORES", "xmow_afinidade_threads",
+     "EXPERIMENTAL. THE RENDER THREAD ON CORE 1 AND THE GPU RING THREAD ON CORE 2, SAME PRIORITY. THE GAME THREAD STAYS "
+     "FREE. OFF LETS THE SYSTEM MOVE THEM. ON BY DEFAULT. APPLIES AT ONCE."},
 };
 
-// ---- CPU EXPERIMENTS (0.1.34g, xmow_cpu34g.cpp: the game's main thread) ----
-constexpr AdvancedOption kCpuExperimentOptions[] = {
-    {"PARTICLES HALF RATE", "xmow_particulas_meia_taxa",
-     "EXPERIMENTAL. ON THE LEVELS EACH PARTICLE EFFECT UPDATES EVERY OTHER FRAME WITH TWICE THE TIME: LESS MAIN THREAD "
-     "WORK IN FIGHTS, SMOKE AND SPARKS MOVE IN STEPS OF TWO FRAMES. A NEW OR RESTARTED EFFECT ALWAYS UPDATES AT ONCE. OFF "
-     "BY DEFAULT. APPLIES AT ONCE."},
-    {"PARTICLES OFF-SCREEN SKIP", "xmow_particulas_fora_de_vista",
-     "EXPERIMENTAL. ON THE LEVELS A PARTICLE EFFECT NOT DRAWN FOR HALF A SECOND UPDATES ONLY EVERY 4TH FRAME WITH THE "
-     "WHOLE TIME. SEEN AGAIN, IT UPDATES EVERY FRAME. A NEW OR RESTARTED EFFECT ALWAYS UPDATES AT ONCE. OFF BY DEFAULT. "
-     "APPLIES AT ONCE."},
-    {"HUD HALF RATE", "xmow_hud_meia_taxa",
-     "EXPERIMENTAL. ON THE LEVELS, WHILE PLAYING, THE FLASH HUD ADVANCES EVERY OTHER FRAME WITH THE WHOLE TIME. HEALTH AND "
-     "RAGE BARS STILL UPDATE. MENUS, PAUSE AND THE TITLE ARE NEVER TOUCHED. OFF BY DEFAULT. APPLIES AT ONCE."},
-    {"NATIVE MEMCPY", "xmow_memcpy_nativo",
-     "EXPERIMENTAL. THE GAME'S MEMORY COPY AND FILL RUN AS NATIVE CODE: THE SAME BYTES. A SELF-CHECK AGAINST THE "
-     "TRANSLATED CODE RUNS FIRST AND TURNS IT OFF ON ANY DIFFERENCE (SEE THE LOG). OFF BY DEFAULT. APPLIES AT ONCE."},
-    {"MAIN THREAD OWN CORE", "xmow_main_nucleo_proprio",
-     "EXPERIMENTAL. THE GAME'S MAIN THREAD ALONE ON CORE 0, EVERY OTHER GAME AND AUDIO THREAD MOVES TO CORES 1 AND 2: "
-     "THE RENDER THREAD MAY GET LESS TIME. OFF (DEFAULT) GIVES EVERY THREAD ITS CORES BACK. APPLIES AT ONCE."},
-};
-
-// ---- GPU EXPERIMENTS (0.1.34i, gow2_gpu.cpp EsAditivoDeEscena: the scene pass's additive draws) ----
-constexpr SettingChoice kAdditiveSkip[] = {{"0", "NO"}, {"1", "ALL"}, {"2", "LISTED"}};
-// 0.1.34k: xmow_aditivos_n546 0-2 (1 = every other sprite, 2 = the 0.1.34j first half, for comparison)
-constexpr SettingChoice kMistHalf[] = {{"0", "NO"}, {"1", "EVERY OTHER"}, {"2", "FIRST HALF"}};
-constexpr AdvancedOption kGpuExperimentOptions[] = {
-    {"DIAG: SKIP ADDITIVE DRAWS", "xmow_diag_pular_aditivos",
-     "DIAGNOSTIC ONLY, THE PICTURE BREAKS WHILE IT IS ON: THE SCENE'S ADDITIVE EFFECTS (SPRAY, MIST, GLOWS, ADDITIVE "
-     "LIGHT PASSES) ARE NOT DRAWN. THE HUD, MENUS AND POST EFFECTS STAY. ALL = EVERY ONE, LISTED = ONLY THE PIXEL "
-     "SHADERS LISTED AS XMOW DIAG ADITIVOS PS IN XMOW.TOML. THE FPS GAINED IS THE MOST THESE EFFECTS COST. NEVER SAVED. APPLIES AT ONCE.",
-     kAdditiveSkip},
-    {"ADDITIVE STATS", "xmow_diag_aditivos_stats",
-     "DIAGNOSTIC. EVERY 10 S THE LOG LISTS THE SCENE'S ADDITIVE DRAWS BY PIXEL SHADER, WITH THE PIXELS EACH GROUP REALLY "
-     "DREW ON ONE FRAME OF EVERY 30 (THOSE FRAMES COST THE GPU A LITTLE MORE). SAME IMAGE. OFF BY DEFAULT. APPLIES AT "
-     "ONCE."},
-    {"MIST AND SMOKE HALF SPRITES", "xmow_aditivos_n546",
-     "EXPERIMENTAL. THE WATERFALL'S MIST AND SPRAY (THE PIXEL SHADERS LISTED AS XMOW ADITIVOS METADE PS IN XMOW.TOML, 546 "
-     "BY DEFAULT) DRAW ONLY HALF OF THEIR SPRITES, TWICE AS BRIGHT: ABOUT HALF OF THEIR GPU TIME, A COARSER MIST. EVERY "
-     "OTHER = SPRITES 1, 3, 5... KEPT; FIRST HALF = THE OLD TEST (IT CAN LOSE THE WHOLE MIST). EVERY OTHER BY DEFAULT. "
-     "APPLIES AT ONCE.",
-     kMistHalf},
-    {"SCENE IMAGE COMPRESSION", "xmow_dk_7e3_compresion",
-     "EXPERIMENTAL. THE GPU KEEPS THE MAIN SCENE IMAGE (THE 7E3 HDR TARGETS) COMPRESSED WHILE IT DRAWS: SAME IMAGE, LESS "
-     "MEMORY TRAFFIC. IF THE PICTURE TURNS BLACK OR BROKEN, SET IT BACK TO NO. YES BY DEFAULT. APPLIES AT ONCE."},
-    // 0.1.34o: SCENE IMAGE 32-BIT (xmow_dk_7e3_rg11b10) left the menu: test 51, -0.25 ms over compression, picture
-    // changed. The cvar stays (off) for the bench.
+// ---- GPU AND CACHE (SDK) ----
+constexpr AdvancedOption kGpuOptions[] = {
+    // -- culling --
+    {"EARLY Z", "nfsmw_nativo_z_temprana", "TESTS DEPTH BEFORE SHADING SO HIDDEN PIXELS COST LESS."},
+    {"SKIP INVISIBLE DRAWS", "nfsmw_nativo_saltar_invisibles", "SKIPS DRAWS THAT HAVE NO VISIBLE EFFECT."},
+    {"SKIP REPEATED CLEARS", "nfsmw_nativo_saltar_borrados_repetidos", "AVOIDS CLEARING THE SAME AREA TWICE."},
+    {"INSTANT OCCLUSION ANSWER", "xmow_consulta_inmediata",
+     "WITH REAL OCCLUSION OFF, OCCLUSION QUERIES ANSWER VISIBLE AT ONCE INSTEAD OF POLLING UNTIL THE RING GETS THERE."},
+    {"SKIP QUERY BOXES", "xmow_pular_caixas_consulta",
+     "WITH REAL OCCLUSION OFF, THE BOXES THE GAME DRAWS FOR OCCLUSION QUERIES (NO COLOR, DEPTH OR STENCIL WRITE) ARE NOT "
+     "DRAWN. THEY PAINT NOTHING AND ARE A THIRD OF THE DRAWS IN OPEN VIEWS. OFF DRAWS THEM."},
+    {"NO OCCLUSION QUERIES", "xmow_sem_consultas_oclusao",
+     "WITH REAL AND CONSERVATIVE OCCLUSION OFF, THE ENGINE ISSUES NO OCCLUSION QUERIES AT ALL (ITS OWN TOGGLEOCCLUSION "
+     "SWITCH, ONLY WHILE IT PREPARES THE VIEWS): NO BOXES, NO WAITS, EVERYTHING DRAWN AS TODAY. LESS RENDER THREAD WORK. "
+     "OFF ISSUES THEM AS BEFORE. APPLIES NEXT FRAME."},
+    // -- caches --
+    {"TEXTURE CACHE", "nfsmw_nativo_texturas_mb_max",
+     "TEXTURE MEMORY KEPT BEFORE OLD ONES ARE DROPPED. 512 MB IS BALANCED, LOWER IF MEMORY RUNS OUT.", kTextureMb},
+    {"GEOMETRY CACHE", "nfsmw_dk_geometria_mb", "REUSES VERTICES AND INDICES BETWEEN FRAMES. OFF SAVES MEMORY.",
+     kGeometryMb, true},
+    {"SHADER LOAD CACHE", "xmow_imload_rapido",
+     "A SHADER LOAD (IM LOAD IMMEDIATE) ALREADY IDENTIFIED REUSES ITS ANSWER WITHOUT THE BYTE SWAP, THE LOCK AND THE IDENTIFICATION. OFF IDENTIFIES EVERY TIME."},
+    {"BACKGROUND SHADER COMPILE", "nfsmw_dk_compilar_en_fondo",
+     "COMPILES NEW SHADER VARIANTS IN THE BACKGROUND TO AVOID HITCHES. OFF COMPILES ON THE SPOT.", kBoolean, true},
+    {"SD READ CACHE", "xmow_io_cache_mb",
+     "KEEPS RECENTLY READ BLOCKS OF THE GAME FILES IN MEMORY TO CUT SLOW SD READS. OFF USES NO MEMORY.", kIoCache, true},
+    {"SD READ-AHEAD", "xmow_io_leitura_antecipada",
+     "READS THE NEXT BLOCK IN THE BACKGROUND WHEN THE GAME READS A FILE IN ORDER. NEEDS SD READ CACHE ON."},
+    // -- checks --
+    {"SAMPLE GEOMETRY", "nfsmw_dk_geometria_muestreo",
+     "CHECKS ONLY PARTS OF CACHED GEOMETRY TO DETECT CHANGES. FASTER.", kBoolean, true},
+    {"HAZARD CHECK ALL TEXTURES", "xmow_dk_riesgo_todas_texturas",
+     "CHECKS A DRAW AGAINST EVERY TEXTURE STILL BOUND, NOT ONLY ITS OWN, FOR WORK A PENDING 3D COPY WROTE. OFF CHECKS THIS "
+     "DRAW'S TEXTURES ONLY."},
+    {"RESOLVE SKIP FORGETS MOVED", "xmow_dk_resolve_unico_olvidar",
+     "WHEN A RESOLVED TEXTURE IS SET ASIDE, THE RESOLVE REMEMBERED FOR IT IS FORGOTTEN SO THE NEXT ONE IS NEVER SKIPPED."},
+    {"FULL CHECK SMALL BUFFERS", "xmow_dk_conferir_pequenos_inteiro",
+     "SMALL VERTEX AND INDEX RANGES AND SMALL TEXTURES (GLYPHS, UI) ARE ALWAYS CHECKED BYTE BY BYTE. OFF USES THE SAMPLED "
+     "CHECK."},
+    {"CHEAP SMALL BUFFER CHECK", "xmow_dk_conferir_pequenos_barato",
+     "OF THE SMALL BUFFERS CHECKED IN FULL, ONLY THOSE UP TO 2 KB ARE READ WHOLE. THE REST CHECK A ROTATING EIGHTH. OFF CHECKS ALL WHOLE."},
+    {"TEXTURE IDENTITY CHECK", "xmow_dk_identidad_texturas",
+     "CHECKS EACH FRAME THAT A CACHED TEXTURE STILL HOLDS THE SAME GAME DATA; FIXES DOORS AND LEAVES DRAWN WITH ANOTHER TEXTURE FOR A MOMENT."},
 };
 
 // ---- DEKO RENDERING (SDK) ----
 constexpr AdvancedOption kRenderOptions[] = {
+    // -- compression --
+    {"COLOR COMPRESSION", "nfsmw_dk_compresion_color", "REDUCES RGBA8 TARGET BANDWIDTH. KEEP ON.", kBoolean, true},
+    {"DEPTH COMPRESSION", "nfsmw_dk_compresion_profundidad", "REDUCES DEPTH TARGET BANDWIDTH. KEEP ON.", kBoolean, true},
+    {"SCENE IMAGE COMPRESSION", "xmow_dk_7e3_compresion",
+     "EXPERIMENTAL. THE GPU KEEPS THE MAIN SCENE IMAGE (THE 7E3 HDR TARGETS) COMPRESSED WHILE IT DRAWS: SAME IMAGE, LESS "
+     "MEMORY TRAFFIC. IF THE PICTURE TURNS BLACK OR BROKEN, SET IT BACK TO NO. YES BY DEFAULT. APPLIES AT ONCE."},
+    {"HDR OUTPUT CLAMP", "xmow_dk_clamp_7e3",
+     "CLAMPS SHADER OUTPUT INTO THE HDR SCENE TO WHAT THE XBOX 360 CAN STORE (COLOR UP TO 31.875, ALPHA 0 TO 1). FOR THE "
+     "TOO WHITE MAIN MENU. THE FIRST TIME EACH SHADER IS COMPILED IN THE BACKGROUND."},
+    // -- resolves and swap --
     {"RESOLVE BY SWAP", "nfsmw_nativo_resolver_sin_copia",
      "SWAPS IMAGES INSTEAD OF COPYING PIXELS WHEN RESOLVING A FULL TARGET TO A SAME SIZE TEXTURE. KEEP ON.", kBoolean,
      true},
-    {"LAZY FRONT BUFFER", "nfsmw_nativo_frontal_perezoso",
-     "THE SWAP DRAWS THE FRONT BUFFER FROM THE RENDER TARGET INSTEAD OF COPYING IT FIRST. SAME IMAGE, A LITTLE FASTER."},
-    {"COLOR COMPRESSION", "nfsmw_dk_compresion_color", "REDUCES RGBA8 TARGET BANDWIDTH. KEEP ON.", kBoolean, true},
-    {"DEPTH COMPRESSION", "nfsmw_dk_compresion_profundidad", "REDUCES DEPTH TARGET BANDWIDTH. KEEP ON.", kBoolean, true},
-    {"CLEAR USED AREA", "nfsmw_dk_borrar_area_util", "CLEARS ONLY THE ROWS IN USE INSTEAD OF THE WHOLE TARGET."},
-    {"DEFER COLOR CLEARS", "nfsmw_dk_borrado_color_aplazado",
-     "WAITS UNTIL THE COLOR TARGET IS USED BEFORE CLEARING IT. SAVES WORK WHEN IT IS NEVER DRAWN."},
-    {"DEFER DEPTH CLEARS", "nfsmw_dk_borrado_z_aplazado",
-     "WAITS UNTIL THE DEPTH TARGET IS USED BEFORE CLEARING IT. SAVES WORK WHEN IT IS NEVER DRAWN."},
-    {"PARTIAL COMMAND SUBMISSION", "nfsmw_dk_envio_parcial",
-     "DRAW CALLS PER PARTIAL SUBMISSION TO THE GPU. SMALLER LETS THE GPU START EARLIER, 256 IS BALANCED.",
-     kPartialSubmit},
-    {"UPLOAD BUFFER", "nfsmw_dk_subida_mb",
-     "UPLOAD MEMORY PER COMMAND SLOT. 32 MB IS ENOUGH. USE 16 MB IF MEMORY IS SHORT.", kUploadMb, true},
-    {"TARGETS SIZED TO USE", "xmow_dk_alto_por_retangulo",
-     "RENDER TARGETS TAKE THE SIZE OF THE LARGEST SCISSOR, VIEWPORT OR RESOLVE RECTANGLE SEEN INSTEAD OF A FIXED 1280 X "
-     "1280. SAVES MEMORY AND ALLOWS RESOLVES BY SWAP. OFF GOES BACK TO THE OLD SIZE.",
-     kBoolean, true},
     {"COLOR RESOLVE BY SWAP", "xmow_dk_intercambio_color",
      "A COLOR RESOLVE THAT COVERS THE WHOLE TARGET SWAPS IMAGES INSTEAD OF COPYING PIXELS. OFF COPIES AS BEFORE."},
     {"HDR RESOLVE BY SWAP", "xmow_dk_intercambio_color_7e3",
      "EXPERIMENTAL, NOT EXACT, MAY CHANGE BRIGHT AREAS. ALSO SWAPS FOR THE HDR SCENE TARGET (2-10-10-10 FLOAT). THE COPY "
      "CLIPS NEGATIVES AND VALUES ABOVE 31.875, THE SWAP DOES NOT. OFF BY DEFAULT."},
-    {"SKIP REPEATED RESOLVES", "xmow_dk_resolve_unico",
-     "A COLOR RESOLVE IDENTICAL TO THE PREVIOUS ONE, WITH NOTHING WRITTEN SINCE, IS SKIPPED. OFF DOES EVERY COPY."},
-    {"CLEAR ONLY VIEWPORT", "xmow_dk_area_util_viewport",
-     "THE USED AREA OF A TARGET IS THE SCISSOR CLIPPED BY THE VIEWPORT, SO CLEARS COVER FEWER ROWS. SAME IMAGE."},
-    {"GROUPED BARRIERS", "xmow_dk_barreiras_agrupadas",
-     "CONSECUTIVE 3D COPIES SHARE ONE FRAGMENT BARRIER, PLACED ONLY WHEN NEEDED. OFF USES ONE BEFORE AND ONE AFTER EACH "
-     "COPY."},
-    {"IDENTITY VERTEX REMAP", "xmow_dk_remapeo_normalizado",
-     "A VERTEX INPUT THE GAME DID NOT REARRANGE IS SENT AS UNCHANGED, SO THE VERTEX SHADER SKIPS ITS REARRANGING LOOP. "
-     "THE SAME VALUES, LESS VERTEX WORK. OFF IS AS 0.1.30. APPLIES AT ONCE."},
-    {"FEWER STATE SUBMISSIONS", "xmow_dk_menos_estado",
-     "SHADER CONSTANT UPDATES SEPARATED BY AT MOST 2 UNCHANGED ONES GO TO THE GPU AS ONE, AND THE INDEX BUFFER IS NOT "
-     "BOUND AGAIN WHEN THE LAST DRAW USED THE SAME. SAME IMAGE. OFF IS AS 0.1.29. APPLIES AT ONCE."},
-    // 0.1.32: SKIP REPEATED DEPTH RESOLVES (xmow_dk_resolve_z_unico) left the menu: tests 37 and 38 counted 0 repeated
-    // depth resolves per frame. The cvar stays (default false).
-    {"SELECTIVE COPY BARRIER", "xmow_dk_barreira_copia_seletiva",
-     "TEST. A 3D COPY AFTER DRAWS WAITS FOR THEM ONLY WHEN THEY WROTE WHAT IT READS OR WRITES, OR READ WHAT IT WRITES. "
-     "SHOULD BE THE SAME IMAGE. OFF (DEFAULT) WAITS BEFORE EVERY SUCH COPY. NEEDS GROUPED BARRIERS."},
     {"COLOR SWAP ONLY WITH CLEAR", "xmow_dk_intercambio_color_con_borrado",
      "A COLOR RESOLVE SWAPS IMAGES ONLY WHEN THE SAME COPY ALSO CLEARS THE TARGET. OFF SWAPS WITHOUT A CLEAR, AS IN 0.1.16."},
+    {"SKIP REPEATED RESOLVES", "xmow_dk_resolve_unico",
+     "A COLOR RESOLVE IDENTICAL TO THE PREVIOUS ONE, WITH NOTHING WRITTEN SINCE, IS SKIPPED. OFF DOES EVERY COPY."},
+    {"LAZY FRONT BUFFER", "nfsmw_nativo_frontal_perezoso",
+     "THE SWAP DRAWS THE FRONT BUFFER FROM THE RENDER TARGET INSTEAD OF COPYING IT FIRST. SAME IMAGE, A LITTLE FASTER."},
     {"KEEP LAST FRAME IF NO FRONT", "xmow_dk_swap_sin_sustituto",
      "WHEN THE SCREEN SWAP FINDS NO MATCHING RESOLVED IMAGE, THE LAST FRAME STAYS INSTEAD OF SHOWING THE LATEST ONE. OFF IS THE OLD WAY."},
     {"FULL CLEAR AFTER SWAP", "xmow_dk_borrado_entero_tras_intercambio",
      "THE CLEAR THAT ENDS A SWAP COVERS THE WHOLE TARGET, NOT ONLY THE USED AREA. OFF CLEARS THE USED AREA ONLY."},
     {"BARRIER AFTER SWAP", "xmow_dk_barrera_tras_intercambio",
      "THE BARRIER OWED BY A SWAP IS NEVER DEFERRED: THE NEXT DRAW, CLEAR OR 3D COPY GETS IT. OFF DEFERS IT LIKE A COPY'S."},
-    {"CUBE FROM 2D TEXTURE", "xmow_dk_cubo_desde_2d",
-     "A 2D TEXTURE READ BY A SHADER THAT EXPECTS A CUBE IS SHOWN ON ALL SIX FACES INSTEAD OF AN EMPTY BLACK CUBE."},
-    {"EARLY Z WITH STENCIL", "nfsmw_dk_z_temprana_estencil",
-     "EARLY Z ALSO FOR DRAWS THAT ONLY TEST STENCIL AND WRITE NO DEPTH, LIKE THE SHADOW PASSES. NEEDS EARLY Z ON."},
-    {"FOLDED VERTEX INPUT", "xmow_dk_vs_entrada_plegada",
-     "TEST. DRAWS WHOSE VERTEX INPUTS ARE NOT REARRANGED USE VERTEX SHADERS WITH THAT WORK TAKEN OUT, FROM "
-     "SHADERCACHE DKSH VS.BIN BESIDE THE NRO (PROVEN THE SAME OUTPUT ON THE PC). LESS VERTEX WORK. NO (DEFAULT) IS AS "
-     "0.1.32; WITHOUT THE FILE NOTHING CHANGES. ANY CHANGE IN THE IMAGE MEANS IT MUST STAY OFF. APPLIES AT ONCE."},
-    {"TILED CACHE", "xmow_dk_tiled_cache",
-     "TEST. THE GPU'S TILED CACHE ON FOR THE GAME'S FRAMES, FLUSHED BEFORE EVERY TARGET CHANGE, COPY AND BARRIER. OFF "
-     "(DEFAULT) IS AS ALWAYS. ANY GARBAGE OR OLD IMAGE ON SCREEN MEANS IT MUST STAY OFF."},
+    // -- clears --
+    {"CLEAR USED AREA", "nfsmw_dk_borrar_area_util", "CLEARS ONLY THE ROWS IN USE INSTEAD OF THE WHOLE TARGET."},
+    {"CLEAR ONLY VIEWPORT", "xmow_dk_area_util_viewport",
+     "THE USED AREA OF A TARGET IS THE SCISSOR CLIPPED BY THE VIEWPORT, SO CLEARS COVER FEWER ROWS. SAME IMAGE."},
+    {"DEFER COLOR CLEARS", "nfsmw_dk_borrado_color_aplazado",
+     "WAITS UNTIL THE COLOR TARGET IS USED BEFORE CLEARING IT. SAVES WORK WHEN IT IS NEVER DRAWN."},
+    {"DEFER DEPTH CLEARS", "nfsmw_dk_borrado_z_aplazado",
+     "WAITS UNTIL THE DEPTH TARGET IS USED BEFORE CLEARING IT. SAVES WORK WHEN IT IS NEVER DRAWN."},
+    // -- submission and barriers --
+    {"PARTIAL COMMAND SUBMISSION", "nfsmw_dk_envio_parcial",
+     "DRAW CALLS PER PARTIAL SUBMISSION TO THE GPU. SMALLER LETS THE GPU START EARLIER, 256 IS BALANCED.",
+     kPartialSubmit},
     {"FIRST SUBMIT AFTER", "nfsmw_dk_envio_parcial_primero",
      "DRAWS BEFORE THE FIRST PARTIAL SUBMISSION TO THE GPU AFTER A SWAP, SO THE GPU STARTS SOONER. OFF = AS BEFORE. "
      "NEEDS PARTIAL COMMAND SUBMISSION ON.",
      kFirstSubmit},
+    {"UPLOAD BUFFER", "nfsmw_dk_subida_mb",
+     "UPLOAD MEMORY PER COMMAND SLOT. 32 MB IS ENOUGH. USE 16 MB IF MEMORY IS SHORT.", kUploadMb, true},
+    {"GROUPED BARRIERS", "xmow_dk_barreiras_agrupadas",
+     "CONSECUTIVE 3D COPIES SHARE ONE FRAGMENT BARRIER, PLACED ONLY WHEN NEEDED. OFF USES ONE BEFORE AND ONE AFTER EACH "
+     "COPY."},
+    {"SELECTIVE COPY BARRIER", "xmow_dk_barreira_copia_seletiva",
+     "TEST. A 3D COPY AFTER DRAWS WAITS FOR THEM ONLY WHEN THEY WROTE WHAT IT READS OR WRITES, OR READ WHAT IT WRITES. "
+     "SHOULD BE THE SAME IMAGE. OFF (DEFAULT) WAITS BEFORE EVERY SUCH COPY. NEEDS GROUPED BARRIERS."},
+    {"FEWER STATE SUBMISSIONS", "xmow_dk_menos_estado",
+     "SHADER CONSTANT UPDATES SEPARATED BY AT MOST 2 UNCHANGED ONES GO TO THE GPU AS ONE, AND THE INDEX BUFFER IS NOT "
+     "BOUND AGAIN WHEN THE LAST DRAW USED THE SAME. SAME IMAGE. OFF IS AS 0.1.29. APPLIES AT ONCE."},
+    // 0.1.32: SKIP REPEATED DEPTH RESOLVES (xmow_dk_resolve_z_unico) left the menu: tests 37 and 38 counted 0 repeated
+    // depth resolves per frame. The cvar stays (default false).
+    // -- geometry, textures, shaders --
+    {"TARGETS SIZED TO USE", "xmow_dk_alto_por_retangulo",
+     "RENDER TARGETS TAKE THE SIZE OF THE LARGEST SCISSOR, VIEWPORT OR RESOLVE RECTANGLE SEEN INSTEAD OF A FIXED 1280 X "
+     "1280. SAVES MEMORY AND ALLOWS RESOLVES BY SWAP. OFF GOES BACK TO THE OLD SIZE.",
+     kBoolean, true},
+    {"IDENTITY VERTEX REMAP", "xmow_dk_remapeo_normalizado",
+     "A VERTEX INPUT THE GAME DID NOT REARRANGE IS SENT AS UNCHANGED, SO THE VERTEX SHADER SKIPS ITS REARRANGING LOOP. "
+     "THE SAME VALUES, LESS VERTEX WORK. OFF IS AS 0.1.30. APPLIES AT ONCE."},
+    {"FOLDED VERTEX INPUT", "xmow_dk_vs_entrada_plegada",
+     "TEST. DRAWS WHOSE VERTEX INPUTS ARE NOT REARRANGED USE VERTEX SHADERS WITH THAT WORK TAKEN OUT, FROM "
+     "SHADERCACHE DKSH VS.BIN BESIDE THE NRO (PROVEN THE SAME OUTPUT ON THE PC). LESS VERTEX WORK. NO (DEFAULT) IS AS "
+     "0.1.32; WITHOUT THE FILE NOTHING CHANGES. ANY CHANGE IN THE IMAGE MEANS IT MUST STAY OFF. APPLIES AT ONCE."},
+    {"CUBE FROM 2D TEXTURE", "xmow_dk_cubo_desde_2d",
+     "A 2D TEXTURE READ BY A SHADER THAT EXPECTS A CUBE IS SHOWN ON ALL SIX FACES INSTEAD OF AN EMPTY BLACK CUBE."},
+    {"EARLY Z WITH STENCIL", "nfsmw_dk_z_temprana_estencil",
+     "EARLY Z ALSO FOR DRAWS THAT ONLY TEST STENCIL AND WRITE NO DEPTH, LIKE THE SHADOW PASSES. NEEDS EARLY Z ON."},
+    {"TILED CACHE", "xmow_dk_tiled_cache",
+     "TEST. THE GPU'S TILED CACHE ON FOR THE GAME'S FRAMES, FLUSHED BEFORE EVERY TARGET CHANGE, COPY AND BARRIER. OFF "
+     "(DEFAULT) IS AS ALWAYS. ANY GARBAGE OR OLD IMAGE ON SCREEN MEANS IT MUST STAY OFF."},
     {"TEXTURE CHECK PERIOD", "xmow_dk_identidad_periodo",
      "TEXTURES USED EVERY FRAME ARE CHECKED FOR A SWAPPED IMAGE ONLY EVERY N FRAMES. TEXTURES THAT COME BACK AFTER A "
      "PAUSE ARE ALWAYS CHECKED AT ONCE. EVERY FRAME = AS 0.1.19, SLOWER.",
@@ -321,6 +398,7 @@ constexpr AdvancedOption kRenderOptions[] = {
     {"CONSTANTS BY WRITTEN RANGE", "xmow_dk_constantes_sucias",
      "SHADER CONSTANTS ARE COMPARED ONLY WHERE THE GAME WROTE THEM SINCE THE LAST DRAW, NOT OVER THE WHOLE BLOCK. SAME "
      "IMAGE, LESS GPU THREAD WORK. OFF = AS 0.1.27."},
+    // -- diagnostics --
     {"CHEAP CLEAR AND RESOLVE LOGS", "xmow_registro_barato",
      "CLEARS AND RESOLVES NO LONGER BUILD LOG TEXT EVERY TIME, ONLY WHEN A NEW KIND IS LOGGED OR THE GPU HANGS. SAME "
      "LOG, LESS GPU THREAD WORK. OFF = AS 0.1.27."},
@@ -329,71 +407,10 @@ constexpr AdvancedOption kRenderOptions[] = {
      "THE COST EACH DRAW HAS WHATEVER ITS SIZE. EMPTY: EVERY DRAW KEEPS ITS STATE BUT DRAWS NOTHING, THE FPS LEFT SHOWS THE "
      "COST OF THE STATE CHANGES ALONE. PAUSE THE GAME, 20 SECONDS EACH, BACK TO NO. APPLIES AT ONCE.",
      kDrawCost},
-    {"HDR OUTPUT CLAMP", "xmow_dk_clamp_7e3",
-     "CLAMPS SHADER OUTPUT INTO THE HDR SCENE TO WHAT THE XBOX 360 CAN STORE (COLOR UP TO 31.875, ALPHA 0 TO 1). FOR THE "
-     "TOO WHITE MAIN MENU. THE FIRST TIME EACH SHADER IS COMPILED IN THE BACKGROUND."},
-};
-
-// ---- GPU AND CACHE (SDK) ----
-constexpr AdvancedOption kGpuOptions[] = {
-    {"OFFICIAL GPU BOOST", "xmow_gpu_boost",
-     "HANDHELD ONLY. ASKS THE SYSTEM FOR ITS OFFICIAL 460 MHZ GPU MODE: MORE SPEED, MORE BATTERY AND HEAT. DOES NOTHING "
-     "DOCKED. OFF BY DEFAULT."},
-    {"BOOST WITH RAM 1600", "xmow_gpu_boost_ram1600",
-     "OFFICIAL HANDHELD MODE GPU 460 + RAM 1600 (USED BY COMMERCIAL GAMES). CLEAN AUDIO AT STOCK CPU. APPLIES LIVE."},
-    {"CPU BOOST", "xmow_cpu_mhz", kAyudaCpuMhz, kCpuMhz},
-    {"GPU BOOST", "xmow_gpu_boost_teto", kAyudaGpuTeto, kGpuTeto},
-    {"EARLY Z", "nfsmw_nativo_z_temprana", "TESTS DEPTH BEFORE SHADING SO HIDDEN PIXELS COST LESS."},
-    {"SKIP INVISIBLE DRAWS", "nfsmw_nativo_saltar_invisibles", "SKIPS DRAWS THAT HAVE NO VISIBLE EFFECT."},
-    {"SKIP REPEATED CLEARS", "nfsmw_nativo_saltar_borrados_repetidos", "AVOIDS CLEARING THE SAME AREA TWICE."},
-    {"TEXTURE CACHE", "nfsmw_nativo_texturas_mb_max",
-     "TEXTURE MEMORY KEPT BEFORE OLD ONES ARE DROPPED. 512 MB IS BALANCED, LOWER IF MEMORY RUNS OUT.", kTextureMb},
-    {"GEOMETRY CACHE", "nfsmw_dk_geometria_mb", "REUSES VERTICES AND INDICES BETWEEN FRAMES. OFF SAVES MEMORY.",
-     kGeometryMb, true},
-    {"YIELD WHILE WAITING FOR GPU", "xmow_spin_cede",
-     "WHEN THE GAME SPINS WAITING FOR THE GPU RING, THE THREAD WAITS FOR PROGRESS INSTEAD OF BURNING THE CORE. OFF SPINS "
-     "LIKE THE ORIGINAL."},
-    {"INSTANT OCCLUSION ANSWER", "xmow_consulta_inmediata",
-     "WITH REAL OCCLUSION OFF, OCCLUSION QUERIES ANSWER VISIBLE AT ONCE INSTEAD OF POLLING UNTIL THE RING GETS THERE."},
-    {"SKIP QUERY BOXES", "xmow_pular_caixas_consulta",
-     "WITH REAL OCCLUSION OFF, THE BOXES THE GAME DRAWS FOR OCCLUSION QUERIES (NO COLOR, DEPTH OR STENCIL WRITE) ARE NOT "
-     "DRAWN. THEY PAINT NOTHING AND ARE A THIRD OF THE DRAWS IN OPEN VIEWS. OFF DRAWS THEM."},
-    {"NO OCCLUSION QUERIES", "xmow_sem_consultas_oclusao",
-     "WITH REAL AND CONSERVATIVE OCCLUSION OFF, THE ENGINE ISSUES NO OCCLUSION QUERIES AT ALL (ITS OWN TOGGLEOCCLUSION "
-     "SWITCH, ONLY WHILE IT PREPARES THE VIEWS): NO BOXES, NO WAITS, EVERYTHING DRAWN AS TODAY. LESS RENDER THREAD WORK. "
-     "OFF ISSUES THEM AS BEFORE. APPLIES NEXT FRAME."},
-    {"THREAD CORES", "xmow_afinidade_threads",
-     "EXPERIMENTAL. THE RENDER THREAD ON CORE 1 AND THE GPU RING THREAD ON CORE 2, SAME PRIORITY. THE GAME THREAD STAYS "
-     "FREE. OFF (DEFAULT) LETS THE SYSTEM MOVE THEM. APPLIES AT ONCE."},
-    {"FAST READ POINTER", "xmow_anillo_rptr_rapido",
-     "THE RING GIVES THE READ POINTER BACK TO THE GAME EARLIER (BEFORE WAITING AND AT THE END OF EACH BATCH) AND WAKES THREADS THAT WAIT IN THE GPU SPIN. OFF IS THE OLD TIMING."},
-    {"SHADER LOAD CACHE", "xmow_imload_rapido",
-     "A SHADER LOAD (IM LOAD IMMEDIATE) ALREADY IDENTIFIED REUSES ITS ANSWER WITHOUT THE BYTE SWAP, THE LOCK AND THE IDENTIFICATION. OFF IDENTIFIES EVERY TIME."},
-    {"SAMPLE GEOMETRY", "nfsmw_dk_geometria_muestreo",
-     "CHECKS ONLY PARTS OF CACHED GEOMETRY TO DETECT CHANGES. FASTER.", kBoolean, true},
-    {"HAZARD CHECK ALL TEXTURES", "xmow_dk_riesgo_todas_texturas",
-     "CHECKS A DRAW AGAINST EVERY TEXTURE STILL BOUND, NOT ONLY ITS OWN, FOR WORK A PENDING 3D COPY WROTE. OFF CHECKS THIS "
-     "DRAW'S TEXTURES ONLY."},
-    {"RESOLVE SKIP FORGETS MOVED", "xmow_dk_resolve_unico_olvidar",
-     "WHEN A RESOLVED TEXTURE IS SET ASIDE, THE RESOLVE REMEMBERED FOR IT IS FORGOTTEN SO THE NEXT ONE IS NEVER SKIPPED."},
-    {"FULL CHECK SMALL BUFFERS", "xmow_dk_conferir_pequenos_inteiro",
-     "SMALL VERTEX AND INDEX RANGES AND SMALL TEXTURES (GLYPHS, UI) ARE ALWAYS CHECKED BYTE BY BYTE. OFF USES THE SAMPLED "
-     "CHECK."},
-    {"CHEAP SMALL BUFFER CHECK", "xmow_dk_conferir_pequenos_barato",
-     "OF THE SMALL BUFFERS CHECKED IN FULL, ONLY THOSE UP TO 2 KB ARE READ WHOLE. THE REST CHECK A ROTATING EIGHTH. OFF CHECKS ALL WHOLE."},
-    {"TEXTURE IDENTITY CHECK", "xmow_dk_identidad_texturas",
-     "CHECKS EACH FRAME THAT A CACHED TEXTURE STILL HOLDS THE SAME GAME DATA; FIXES DOORS AND LEAVES DRAWN WITH ANOTHER TEXTURE FOR A MOMENT."},
-    {"SD READ CACHE", "xmow_io_cache_mb",
-     "KEEPS RECENTLY READ BLOCKS OF THE GAME FILES IN MEMORY TO CUT SLOW SD READS. OFF USES NO MEMORY.", kIoCache, true},
-    {"SD READ-AHEAD", "xmow_io_leitura_antecipada",
-     "READS THE NEXT BLOCK IN THE BACKGROUND WHEN THE GAME READS A FILE IN ORDER. NEEDS SD READ CACHE ON."},
-    {"BACKGROUND SHADER COMPILE", "nfsmw_dk_compilar_en_fondo",
-     "COMPILES NEW SHADER VARIANTS IN THE BACKGROUND TO AVOID HITCHES. OFF COMPILES ON THE SPOT.", kBoolean, true},
 };
 
 // ---- AUDIO (SDK) ----
 constexpr AdvancedOption kAudioOptions[] = {
-    {"MUTE AUDIO", "audio_mute", "TURNS ALL SOUND OFF."},
     {"AUDIO PUMP", "audio_switch_bomba", "ASKS THE GAME FOR AUDIO AT REGULAR INTERVALS. KEEP ON TO AVOID ROBOTIC SOUND.",
      kBoolean, true},
     {"AUDIO QUEUE", "audio_switch_tramas_en_cola",
@@ -402,13 +419,14 @@ constexpr AdvancedOption kAudioOptions[] = {
      kAudioFrames, true},
     {"XMA DECODE THREAD", "audio_xma_en_trabajador",
      "WHO DECODES XMA MUSIC AND VOICES. CHANGE IT ONLY IF AUDIO STUTTERS.", kXmaThread, true},
+    {"AUDIO WAIT", "xmow_espera_multipla_aviso",
+     "SIGNALED (DEFAULT): THE AUDIO THREAD SLEEPS UNTIL IT HAS WORK. POLLING: OLD WAY, WAKES 10,000 TIMES A SECOND.",
+     kAudioWait},
 };
 
 // ---- CONTROLS (SDK) ----
+// 0.1.39: RUMBLE and XBOX BUTTON LAYOUT moved to SETTINGS (kMainOptions).
 constexpr AdvancedOption kControlOptions[] = {
-    {"BUTTONS BY POSITION", "input_xbox_layout",
-     "MATCHES THE PHYSICAL XBOX BUTTON POSITIONS INSTEAD OF THE LETTERS. TURN ON IF BUTTONS FEEL SWAPPED."},
-    {"RUMBLE", "input_vibracion", "ENABLES THE GAME'S RUMBLE. OFF SENDS NO VIBRATION."},
     {"RUMBLE STRENGTH", "input_vibracion_fuerza", "SCALES THE GAME'S RUMBLE. THE SWITCH MOTORS FEEL STRONGER.", kRumble},
 };
 
@@ -427,11 +445,6 @@ constexpr AdvancedOption kFixOptions[] = {
     {"REAL OCCLUSION", "gow2_oclusion_real",
      "THE GPU COUNTS WHAT EACH OCCLUSION QUERY SEES SO THE GAME SKIPS HIDDEN OBJECTS. OFF DRAWS EVERYTHING. ON HID THE "
      "HERO AND THE SET IN EARLIER TESTS."},
-    {"HEIGHT FOG", "xmow_niebla_altura",
-     "AUTO = THE GAME'S HEIGHT FOG, DRAWN EVERYWHERE INCLUDING THE MAIN MENU (ITS BLUE WATER LOOK). YES = ALWAYS "
-     "DRAWN. NO IN GAMEPLAY = OFF ON THE LEVELS ONLY, THE TITLE AND MENUS KEEP IT. APPLIES AT ONCE. SAME AS HEIGHT FOG "
-     "IN THE QUICK MENU.",
-     kHeightFog},
     {"SKIPPED SHADERS", "xmow_omitir_ps",
      "PIXEL SHADERS NEVER DRAWN, FOR TESTS. FOG LEAVES OUT THE FULL SCREEN HEIGHT FOG EVERYWHERE, OVER THE HEIGHT FOG "
      "OPTION. NONE IS THE DEFAULT.",
@@ -483,32 +496,77 @@ constexpr AdvancedOption kLogOptions[] = {
      kDumps},
 };
 
+// ---- TESTS (0.1.38: only with xmow_bench.toml beside the NRO). CPU EXPERIMENTS (0.1.34g, xmow_cpu34g.cpp: the game's
+// main thread) and GPU EXPERIMENTS (0.1.34i, gow2_gpu.cpp EsAditivoDeEscena: the scene pass's additive draws) merged ----
+// ---- TESTS options ----
+constexpr AdvancedOption kTestOptions[] = {
+    {"PARTICLES HALF RATE", "xmow_particulas_meia_taxa",
+     "EXPERIMENTAL. ON THE LEVELS EACH PARTICLE EFFECT UPDATES EVERY OTHER FRAME WITH TWICE THE TIME: LESS MAIN THREAD "
+     "WORK IN FIGHTS, SMOKE AND SPARKS MOVE IN STEPS OF TWO FRAMES. A NEW OR RESTARTED EFFECT ALWAYS UPDATES AT ONCE. OFF "
+     "BY DEFAULT. APPLIES AT ONCE."},
+    {"PARTICLES OFF-SCREEN SKIP", "xmow_particulas_fora_de_vista",
+     "EXPERIMENTAL. ON THE LEVELS A PARTICLE EFFECT NOT DRAWN FOR HALF A SECOND UPDATES ONLY EVERY 4TH FRAME WITH THE "
+     "WHOLE TIME. SEEN AGAIN, IT UPDATES EVERY FRAME. A NEW OR RESTARTED EFFECT ALWAYS UPDATES AT ONCE. OFF BY DEFAULT. "
+     "APPLIES AT ONCE."},
+    {"HUD HALF RATE", "xmow_hud_meia_taxa",
+     "EXPERIMENTAL. ON THE LEVELS, WHILE PLAYING, THE FLASH HUD ADVANCES EVERY OTHER FRAME WITH THE WHOLE TIME. HEALTH AND "
+     "RAGE BARS STILL UPDATE. MENUS, PAUSE AND THE TITLE ARE NEVER TOUCHED. OFF BY DEFAULT. APPLIES AT ONCE."},
+    {"NATIVE MEMCPY", "xmow_memcpy_nativo",
+     "EXPERIMENTAL. THE GAME'S MEMORY COPY AND FILL RUN AS NATIVE CODE: THE SAME BYTES. A SELF-CHECK AGAINST THE "
+     "TRANSLATED CODE RUNS FIRST AND TURNS IT OFF ON ANY DIFFERENCE (SEE THE LOG). OFF BY DEFAULT. APPLIES AT ONCE."},
+    {"MAIN THREAD OWN CORE", "xmow_main_nucleo_proprio",
+     "EXPERIMENTAL. THE GAME'S MAIN THREAD ALONE ON CORE 0, EVERY OTHER GAME AND AUDIO THREAD MOVES TO CORES 1 AND 2: "
+     "THE RENDER THREAD MAY GET LESS TIME. OFF (DEFAULT) GIVES EVERY THREAD ITS CORES BACK. APPLIES AT ONCE."},
+    {"DIAG: SKIP ADDITIVE DRAWS", "xmow_diag_pular_aditivos",
+     "DIAGNOSTIC ONLY, THE PICTURE BREAKS WHILE IT IS ON: THE SCENE'S ADDITIVE EFFECTS (SPRAY, MIST, GLOWS, ADDITIVE "
+     "LIGHT PASSES) ARE NOT DRAWN. THE HUD, MENUS AND POST EFFECTS STAY. ALL = EVERY ONE, LISTED = ONLY THE PIXEL "
+     "SHADERS LISTED AS XMOW DIAG ADITIVOS PS IN XMOW.TOML. THE FPS GAINED IS THE MOST THESE EFFECTS COST. NEVER SAVED. APPLIES AT ONCE.",
+     kAdditiveSkip},
+    {"ADDITIVE STATS", "xmow_diag_aditivos_stats",
+     "DIAGNOSTIC. EVERY 10 S THE LOG LISTS THE SCENE'S ADDITIVE DRAWS BY PIXEL SHADER, WITH THE PIXELS EACH GROUP REALLY "
+     "DREW ON ONE FRAME OF EVERY 30 (THOSE FRAMES COST THE GPU A LITTLE MORE). SAME IMAGE. OFF BY DEFAULT. APPLIES AT "
+     "ONCE."},
+    {"MIST AND SMOKE HALF SPRITES", "xmow_aditivos_n546",
+     "EXPERIMENTAL. THE WATERFALL'S MIST AND SPRAY (THE PIXEL SHADERS LISTED AS XMOW ADITIVOS METADE PS IN XMOW.TOML, 546 "
+     "BY DEFAULT) DRAW ONLY HALF OF THEIR SPRITES, TWICE AS BRIGHT: ABOUT HALF OF THEIR GPU TIME, A COARSER MIST. EVERY "
+     "OTHER = SPRITES 1, 3, 5... KEPT; FIRST HALF = THE OLD TEST (IT CAN LOSE THE WHOLE MIST). EVERY OTHER BY DEFAULT. "
+     "APPLIES AT ONCE.",
+     kMistHalf},
+    // 0.1.34o: SCENE IMAGE 32-BIT (xmow_dk_7e3_rg11b10) left the menu: test 51, -0.25 ms over compression, picture
+    // changed. The cvar stays (off) for the bench.
+};
+
 struct AdvancedCategory {
   const char* name;
   const char* help;
   std::span<const AdvancedOption> options;
 };
 
+// 0.1.39: the tabs of the single menu: SETTINGS (the "SETTINGS" entry only gives it its help and its option table),
+// ACHIEVEMENTS (not a table), CONTROLS, then the other categories in this order, then TESTS (only with xmow_bench.toml);
+// gow2_menu.cpp MenuUnico::Preparar builds the order.
 constexpr AdvancedCategory kCategories[] = {
-    {"GRAPHICS", "IMAGE QUALITY: MIPMAPS, TEXTURE FILTERING, COLOR AND SHADOWS.", kGraphicsOptions},
-    {"FRAME PACING", "HOW FRAMES REACH THE SCREEN: THE GAME'S FRAME RATE AND HOW FAR THE RENDER THREAD RUNS AHEAD.", kPacingOptions},
-    {"CPU EXPERIMENTS", "MAIN THREAD TESTS FOR THE HEAVY FIGHTS: PARTICLES AND HUD AT HALF RATE, OFF-SCREEN PARTICLES, "
-     "NATIVE MEMORY COPY, MAIN THREAD OWN CORE. ALL OFF BY DEFAULT.", kCpuExperimentOptions},
-    {"GPU EXPERIMENTS", "SCENE GPU TESTS FOR THE HEAVY VIEWS: THE ADDITIVE EFFECTS' COST (SKIP DIAGNOSTIC, STATS IN THE "
-     "LOG). ALL OFF BY DEFAULT.", kGpuExperimentOptions},
-    {"DEKO RENDERING", "DEKO3D RENDERER INTERNALS: RESOLVES, COMPRESSION, CLEARS, COMMAND SUBMISSION AND UPLOADS.",
-     kRenderOptions},
-    {"GPU AND CACHE", "GPU BOOST, DEPTH CULLING AND TEXTURE, GEOMETRY AND SHADER CACHES.", kGpuOptions},
+    {"SETTINGS", "THE SETTINGS YOU CHANGE MOST: LANGUAGE, FRAMERATE CAP, RESOLUTIONS, RUMBLE, GRAPHICS, GPU AND CPU CLOCKS, THE FPS COUNTER, "
+     "RESTORE DEFAULTS AND FACTORY SETTINGS. THEY ARE SAVED WHEN THE MENU CLOSES (+).", kMainOptions},
+    {"GRAPHICS", "IMAGE DETAIL: MIPMAPS, TEXTURE FILTERING, GAMMA AND THE POST EFFECTS.", kGraphicsOptions},
+    {"FRAME PACING", "HOW FRAMES REACH THE SCREEN: HOW FAR THE RENDER THREAD RUNS AHEAD, NATIVE SHADER AND STATE COPIES, GPU "
+     "WAITS AND THREAD CORES.", kPacingOptions},
+    {"GPU AND CACHE", "WHAT THE GPU SKIPS (CULLING), THE TEXTURE, GEOMETRY, SHADER AND SD CACHES, AND THE CHECKS THAT KEEP THEM "
+     "RIGHT.", kGpuOptions},
+    {"DEKO RENDERING", "DEKO3D RENDERER INTERNALS: COMPRESSION, RESOLVES AND SWAP, CLEARS, COMMAND SUBMISSION AND BARRIERS, "
+     "GEOMETRY, TEXTURES AND SHADERS.", kRenderOptions},
     {"AUDIO", "SOUND OUTPUT, BUFFERING AND DECODING.", kAudioOptions},
-    {"CONTROLS", "BUTTON LAYOUT AND RUMBLE.", kControlOptions},
+    {"CONTROLS", "RUMBLE STRENGTH. RUMBLE ON/OFF AND THE BUTTON LAYOUT ARE ON SETTINGS.", kControlOptions},
     {"PORT FIXES",
      "WOLVERINE FIXES OF THIS PORT: TILING PATCH, DEPTH PREPASSES, OCCLUSION AND SKIPPED SHADERS. CHANGE THEM ONLY TO "
      "TEST.",
      kFixOptions},
     {"LOGS AND DIAGNOSTICS", "LOG FILE, L3 + R3 CAPTURE AND THE AUTOMATIC CAPTURES OF THE TEST BUILDS.", kLogOptions},
+    {"TESTS", "DEVELOPER TESTS (XMOW BENCH.TOML FOUND): MAIN THREAD AND GPU EXPERIMENTS, ALL OFF BY DEFAULT, AND THE "
+     "AUTOMATIC BENCH TESTS.", kTestOptions},
 };
 
-// The quick menu's cvars (gow2_menu.cpp, MenuRapido). With the tables above they form the set of keys SAVE writes and
+// The SETTINGS tab's own cvars (gow2_menu.cpp, MenuRapido). With the tables above they form the set of keys the close writes and
 // RESTORE DEFAULTS resets.
 constexpr const char* kQuickCvars[] = {
     "xmow_escala_interna", "xmow_sombras", "xmow_resolucao_saida", "xmow_gpu_boost", "xmow_distancia_corte",
@@ -518,6 +576,8 @@ constexpr const char* kQuickCvars[] = {
     "xmow_dock_escala_interna", "xmow_portatil_resolucao_saida", "xmow_ampliador", "xmow_nitidez",
     "xmow_cpu_mhz", "xmow_escala_auto",  // 0.1.35: CPU CLOCK row and the AUTO value of the handheld INTERNAL RESOLUTION row
     "xmow_gpu_boost_teto",               // 0.1.35e: GPU BOOST row
+    // 0.1.38: rows moved into MAIN from FRAME PACING, GRAPHICS and GPU AND CACHE.
+    "xmow_vblank_hz", "xmow_resolucao_dinamica", "xmow_gpu_boost_ram1600",
 };
 
 }  // namespace gow2::menu::tablas

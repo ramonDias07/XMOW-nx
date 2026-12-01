@@ -1,6 +1,6 @@
 // XMOW 0.1.35 - CPU clock setting (xmow_cpu_mhz) and the clock reader the automatic handheld resolution uses.
 //
-// Cvar (category "XMOW", live): xmow_cpu_mhz (int, default 0): 0 = the system's clock (the port touches nothing),
+// Cvar (category "XMOW", live): xmow_cpu_mhz (int, default 1785 since 0.1.36): 0 = the system's clock (the port touches nothing),
 // 1224 / 1428 / 1581 / 1785 = the CPU rate set directly with clkrst (PcvModuleId_CpuBus), handheld and docked. The GPU
 // and the RAM are never touched here (the official GPU boost of xmow_gpu_boost.cpp is separate).
 //

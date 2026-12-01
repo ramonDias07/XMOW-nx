@@ -105,3 +105,7 @@ xmow_dk_7e3_compresion = true
 xmow_sem_distorcao = true
 xmow_sem_volumes_nevoa = false
 xmow_ampliador = 3
+
+# ---- Port menu (written by the + - and L + R + Right menus) ----
+xmow_cpu_mhz = 1785
+xmow_gpu_boost_teto = 614

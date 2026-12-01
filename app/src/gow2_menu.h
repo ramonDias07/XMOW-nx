@@ -1,6 +1,5 @@
-// XMOW - the port's menus (gow2_menu.cpp, shared menu template): + and - together open the quick menu,
-// L + R + Right the advanced settings, L + R + Left the achievements. Instalar installs the controller filter behind
-// all three.
+// XMOW - the port's menu (gow2_menu.cpp, Lost Planet 3 order): + and - together open and close the one menu with tabs
+// (Settings, Achievements, Controls, developer tabs); closing saves. Instalar installs the controller filter behind it.
 
 #pragma once
 

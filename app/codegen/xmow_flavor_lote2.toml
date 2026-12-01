@@ -1,0 +1,144 @@
+# Lote 2 (0.1.36, fase 1 de 29/11/2026): as opcoes do gerador do fork do LoS1-nx (app\codegen_flavor.toml, lote 1 + lote 2
+# do sa2-nx), incluidas pelo xmow_manifest.toml quando gerar.ps1 roda com -Lote2. Chaves de raiz (fora de qualquer tabela).
+# So mudam a forma do C++; o resultado visivel ao guest e o mesmo, DESDE QUE as funcoes que leem r14-r31/f14-f31/v*/cr/ctr/xer
+# antes de gravar (pedacos de funcao, funclets) estejam marcadas share_registers (read_before_write.py).
+cr_as_local = true
+ctr_as_local = true
+xer_as_local = true
+reserved_as_local = true
+skip_msr = true
+dform_disp_split = true
+fctiwz_inline = true
+fcti_inline = true
+non_volatile_as_local = true
+elide_lr_stores = true
+fp_moves_modeless = true
+fp_compares_modeless = true
+fp_mode_lookahead = true
+fp_mode_lookahead_past_branch = false
+fp_copy_pairs = true
+fp_copy_forwarding = true
+div_inline = true
+rotate_word_shifts = true
+dcbt_prefetch = true
+
+# lr_keep_returns: every return address the hand-written hooks compare ctx.lr against (xmow_cpu33_material.cpp kLrTexVs/kLrTexPs/
+# kLrScene/kLrNull + the call sites of sub_828C3270 that the hooks range-check; xmow_cpu34g.cpp kLrTickComponentes). elide_lr_stores
+# drops `ctx.lr = ret;` before a call unless ret is listed here.
+lr_keep_returns = [
+    0x8280183C,
+    0x828C3278,
+    0x828C32D0,
+    0x828C3388,
+    0x828C3400,
+    0x828C3488,
+    0x828C352C,
+    0x828C3604,
+    0x828C368C,
+    0x828C36B0,
+    0x828C3738,
+    0x828C37A0,
+    0x828C37DC,
+    0x828C3804,
+    0x828C382C,
+    0x828C3840,
+    0x828C3990,
+    0x828C39A0,
+    0x828C3A48,
+    0x828C3A5C,
+    0x828C3A8C,
+    0x828C3AB0,
+    0x828C3B58,
+    0x828C3BE0,
+    0x828C3C04,
+    0x828C3CAC,
+    0x828C3D14,
+    0x828C3D50,
+    0x828C3D78,
+    0x828C3DA0,
+    0x828C3DB4,
+    0x828C3DCC,
+    0x828C3E74,
+    0x828C3E88,
+    0x828C3EB8,
+    0x828C3EDC,
+    0x828C3EEC,
+]
+
+# Batch 2: non_argument_as_local (r0, r2, r11, r12, f0, v32-v63 as locals). Keep list from non_argument_audit.py on the raw lote2 code
+# (lote2 audit folder, keep_list_candidates.txt): 51 functions reading r12 on entry (EH/SEH funclets, the stack probe), r11 producers
+# 0x830D9748 and 0x82C36498, and the two v32-v63 groups (18 functions, kept without proof).
+non_argument_as_local = true
+non_argument_as_local_keep = [
+    0x82B71D18,
+    0x82B71DF0,
+    0x82B71EC8,
+    0x82B72078,
+    0x82B72148,
+    0x82B72218,
+    0x82B723B8,
+    0x82B72490,
+    0x82B72568,
+    0x82B749F0,
+    0x82B74C58,
+    0x82B74F28,
+    0x82B75778,
+    0x82B75A90,
+    0x82B75E80,
+    0x82B76E38,
+    0x82B770C0,
+    0x82B773A8,
+    0x82C25EC8,
+    0x82C25EF4,
+    0x82C25FFC,
+    0x82C2601C,
+    0x82C26534,
+    0x82C26554,
+    0x82C297F8,
+    0x82C29948,
+    0x82C29968,
+    0x82C29BA0,
+    0x82C29BC0,
+    0x82C29F20,
+    0x82C29F40,
+    0x82C2AD10,
+    0x82C2AD30,
+    0x82C2AEF8,
+    0x82C2AF18,
+    0x82C2B228,
+    0x82C2B248,
+    0x82C2B284,
+    0x82C2BB5C,
+    0x82C2BB7C,
+    0x82C2C5F0,
+    0x82C2C610,
+    0x82C2C7D4,
+    0x82C2C7F4,
+    0x82C328BC,
+    0x82C328DC,
+    0x82C34504,
+    0x82C34524,
+    0x82C34830,
+    0x82C34850,
+    0x82C36184,
+    0x82C361A4,
+    0x82C36498,
+    0x82C36E8C,
+    0x82C36EAC,
+    0x82C39F50,
+    0x82C39F70,
+    0x82C3A720,
+    0x82C3A740,
+    0x82C43794,
+    0x82C437BC,
+    0x82C43A8C,
+    0x82C43AB4,
+    0x82C44350,
+    0x82C44370,
+    0x82E99CB8,
+    0x82E99CD8,
+    0x82E9A248,
+    0x82E9AAA8,
+    0x82E9AAD4,
+    0x830D9748,
+]

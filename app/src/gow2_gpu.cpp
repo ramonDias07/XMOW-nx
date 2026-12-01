@@ -157,22 +157,22 @@ REXCVAR_DEFINE_BOOL(xmow_captura_ab, false, "XMOW",
                     "(SRC_ALPHA x 1-SRC_ALPHA), _to = sin los demas translucidos (7e3, con mezcla), (grupos viejos: _tr = "
                     "todos los translucidos, _sm = sombras moduladas, _ps = PS de xmow_ab_ps) "
                     "(XMOW: padrao = xmow.toml entregue)");
-REXCVAR_DEFINE_STRING(xmow_ab_ps, "10127,1121,1917,2639,6971", "XMOW",
+REXCVAR_DEFINE_STRING(xmow_ab_ps, "2046,2892,1207,10127,1917,1121,6971", "XMOW",
                       "Numeros de PS (de la biblioteca) que la captura _ps no dibuja; sus 3 primeros dibujos de la "
                       "sesion van al log con texturas y constantes");
 REXCVAR_DEFINE_STRING(xmow_omitir_ps, "", "XMOW",
                       "Pixel shaders (numeros del dslib, separados por coma) que nunca se dibujan. 2639: la niebla por "
                       "altura/profundidad de pantalla entera, que lavaba toda la imagen en blanco azulado (teste 17/18). "
                       "Desde 0.1.19 la niebla la decide xmow_niebla_altura (AUTO); 2639 aqui la quita siempre");
-REXCVAR_DEFINE_INT32(xmow_niebla_altura, 0, "XMOW",
+REXCVAR_DEFINE_INT32(xmow_niebla_altura, 2, "XMOW",
                      "Full screen height fog (PS n2639; quick menu HEIGHT FOG): 0 = AUTO (drawn everywhere, the frontend "
                      "too since 0.1.20), 1 = always, 2 = off in gameplay only (since 0.1.32: the title and menus keep "
                      "their fog; the frontend is told by the fog's own constants and by the map package, as LIGHTING)");
 REXCVAR_DEFINE_INT32(gow2_auto_captura_s, 0, "XMOW",
                      "Cada cuantos segundos se guarda una captura reducida (640x360) en capturas/auto_NNNN.bmp; 0 = nunca");
-REXCVAR_DEFINE_INT32(gow2_auto_volcado_primero_s, 120, "XMOW",
+REXCVAR_DEFINE_INT32(gow2_auto_volcado_primero_s, 90, "XMOW",
                      "Segundo de juego del primer volcado automatico de las texturas resueltas de un fotograma");
-REXCVAR_DEFINE_INT32(gow2_auto_volcado_cada_s, 300, "XMOW", "Segundos entre volcados automaticos; 0 = solo el primero");
+REXCVAR_DEFINE_INT32(gow2_auto_volcado_cada_s, 60, "XMOW", "Segundos entre volcados automaticos; 0 = solo el primero");
 REXCVAR_DEFINE_BOOL(gow2_sin_prepaso_enmascarado, true, "XMOW",
                     "Sin el pase previo enmascarado (alpha test): dibujos color+profundidad en la profundidad de la escena "
                     "(EDRAM 000) con todos los canales de color apagados y escritura de profundidad. Como en singularity-nx: "
@@ -187,10 +187,10 @@ REXCVAR_DEFINE_BOOL(gow2_ajustes_gears2, false, "XMOW",
                     "Activa los ajustes por hash de shader de Gears of War 2 (VS de arboles 38234053372F8F2F, VS de "
                     "resplandor/corona, PS del buffer de velocidades 1929EAB6BE60FA77). En Wolverine no significan nada: "
                     "apagado. Prueba/diagnostico solamente");
-REXCVAR_DEFINE_INT32(gow2_edram_base_escena, -1, "XMOW",
+REXCVAR_DEFINE_INT32(gow2_edram_base_escena, 720, "XMOW",
                      "Base EDRAM (0..0xFFF) del color 0 del pase base de la escena, para los modos de busqueda y la sonda. "
                      "-1 = cualquiera (Gears of War 2 usaba 0x2D0, que no se sabe para Wolverine)");
-REXCVAR_DEFINE_INT32(gow2_formato_escena, -1, "XMOW",
+REXCVAR_DEFINE_INT32(gow2_formato_escena, 3, "XMOW",
                      "Formato de color (0..15) del color 0 del pase base de la escena, para los modos de busqueda y la "
                      "sonda. -1 = cualquiera (Gears of War 2: 3)");
 REXCVAR_DEFINE_INT32(gow2_formato_luces, -1, "XMOW",
@@ -303,7 +303,7 @@ REXCVAR_DEFINE_BOOL(xmow_oclusao_conservadora, false, "XMOW",
 REXCVAR_DEFINE_INT32(xmow_oclusao_reteste_quadros, 4, "XMOW",
                      "xmow_oclusao_conservadora: a box whose last count was visible is drawn and counted once every this "
                      "many frames (spread over the frames by its hash); 1 = every frame");
-REXCVAR_DEFINE_INT32(xmow_log_hitch_ms, 50, "XMOW",
+REXCVAR_DEFINE_INT32(xmow_log_hitch_ms, 0, "XMOW",
                      "Frames (Swap to Swap on the ring thread) longer than this many ms are collected as [xmow hitch] "
                      "lines (frame time, draws, query boxes skipped, textures uploaded, waits) and written in the 10 s "
                      "summary, at most 20 per 10 s (the log is written synchronously to the SD). 0 = off");
@@ -372,7 +372,7 @@ REXCVAR_DEFINE_INT32(xmow_diag_pular_aditivos, 0, "XMOW",
                      "the additive effects can cost. THE IMAGE IS WRONG while it is on (spray, mist, glows and any "
                      "additive per-light pass are missing). Never saved by the menu, always 0 at start. Live")
     .range(0, 2);
-REXCVAR_DEFINE_STRING(xmow_diag_aditivos_ps, "", "XMOW",
+REXCVAR_DEFINE_STRING(xmow_diag_aditivos_ps, "546", "XMOW",
                       "Pixel shader numbers (the library's, comma separated) that xmow_diag_pular_aditivos = 2 leaves "
                       "out of the scene's additive draws. Read at the first draw (change it in xmow.toml and restart)");
 REXCVAR_DEFINE_BOOL(xmow_diag_aditivos_stats, false, "XMOW",

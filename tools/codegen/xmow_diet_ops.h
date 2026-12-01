@@ -1,19 +1,44 @@
-// Lote C: as funcoes de rex/ppc/diet_ops.h do fork do LoS1-nx (sdk/include/rex/ppc/diet_ops.h, BSD-3-Clause, de
-// sa2-nx/sasrt-nx/banjo-nx) que o codigo das opcoes fctiwz_inline, fcti_inline, div_inline e fp_copy_pairs /
-// fp_copy_forwarding chama. O sdk-g2 nao tem esse header; tools/make_nx_pch.py cola este texto no PCH do Switch
-// (ponto 8), entao nada muda no SDK. So a parte que o lote 1 usa: as formas any-mode (fp_*_modeless,
-// fp_mode_lookahead) ficam de fora ate essas opcoes entrarem. Texto das funcoes igual ao do fork.
+// 0.1.36 (lote 2): the COMPLETE rex/ppc/diet_ops.h of the LoS1-nx fork (BSD-3-Clause, from sa2-nx/sasrt-nx/banjo-nx), including the
+// any-mode helpers (SingleToDoubleAnyMode, DoubleToSingleAnyMode, CompareAnyMode, Add/Sub/Mul/DivSingleAnyMode, GeZeroAnyMode,
+// RoundToSingleAnyMode) that fp_moves_modeless / fp_compares_modeless / fp_mode_lookahead call. sdk-g2 has no such header;
+// tools/make_nx_pch.py (point 8) pastes this text into the Switch PCH. Text identical to the fork's (only #pragma once -> include guard).
 #ifndef XMOW_DIET_OPS_H
 #define XMOW_DIET_OPS_H
+/**
+ * @file        ppc/diet_ops.h
+ * @brief       Codegen "diet" helpers: cheaper but bit-identical lowerings of single PPC instructions.
+ *
+ * Included from context.h. Each helper reproduces exactly the value the previous generated expression produced
+ * (including the upper word of the 64-bit register image), so it can be switched on per option.
+ */
+
+
 #include <bit>
 #include <cstdint>
 
-#include <simde/x86/sse2.h>  // fctid/fctiw fora do aarch64
+#include <rex/platform/fpscr.h>
+
+#include <simde/x86/sse2.h>
+
+// PC diagnostic (sa2-nx, 2026-10-12): how often the any-mode helpers below run, and how often they take a cold path.
+// A flush-mode switch saved is paid for with a test in every one of these calls, so the two counts decide whether the
+// generator's fp_mode_lookahead pays in a given game. Counted only when the build defines REX_DIET_CENSUS_ON (a PC
+// app does, for its game code; the Switch build and the unit tests do not): plain lossy counters the app defines.
+#if defined(REX_DIET_CENSUS_ON) && !defined(__SWITCH__)
+// conversions, compares, arithmetic, cold paths, float copy loads, float copy stores
+extern "C" volatile unsigned long long g_rex_diet_census[6];
+#define REX_DIET_CENSUS(k) (g_rex_diet_census[k] = g_rex_diet_census[k] + 1)
+#else
+#define REX_DIET_CENSUS(k) ((void)0)
+#endif
 
 namespace rex::ppc {
 
-/// fctiwz: truncate toward zero to int32 with PPC saturation, NaN -> 0x80000000 (s64 register image: NaN zero
-/// extended, everything else sign extended). AArch64 fcvtzs saturates as the PPC does; only NaN needs the select.
+/// fctiwz: truncate toward zero to int32 with PPC saturation, NaN -> 0x80000000. Returned as the s64 register image
+/// that the old expression produced: NaN -> 0x0000000080000000 (zero extended), everything else sign extended.
+/// The old expression was `isnan ? 0x80000000U : v >= INT_MAX ? INT_MAX : simde_mm_cvttsd_si32(v)`, where simde's
+/// portable version returns INT32_MIN for v <= INT32_MIN: that is exactly the saturating AArch64 fcvtzs (positive
+/// overflow -> INT32_MAX, negative overflow -> INT32_MIN); only NaN (fcvtzs gives 0) needs the select.
 inline int64_t fctiwz(double v) noexcept {
 #if defined(__aarch64__)
   int32_t r;
@@ -28,7 +53,14 @@ inline int64_t fctiwz(double v) noexcept {
 #endif
 }
 
-/// fctidz: truncate toward zero to int64 with PPC saturation, NaN -> INT64_MIN.
+/// sa2-nx, second CPU round (codegen option fcti_inline): the other three conversions to integer the same way.
+///
+/// fctidz: truncate toward zero to int64 with PPC saturation, NaN -> INT64_MIN. The old expression was
+/// `isnan ? INT64_MIN : v > 2^63 ? INT64_MAX : simde_mm_cvttsd_si64(v)`. On AArch64 simde's conversion is a C cast,
+/// which the compiler writes as the saturating `fcvtzs`: with the NaN select that is every value the old expression
+/// gave there. On x86 `cvttsd2si` answers INT64_MIN for everything out of range, so the old expression gave
+/// INT64_MIN for exactly v == 2^63 (its test is `>`); the Xbox 360 and the AArch64 build give INT64_MAX there, and
+/// so does this helper: the one input where it differs from the old x86 code.
 inline int64_t fctidz(double v) noexcept {
 #if defined(__aarch64__)
   int64_t r;
@@ -43,8 +75,13 @@ inline int64_t fctidz(double v) noexcept {
 #endif
 }
 
-/// fctid: round to int64 in the current rounding mode with PPC saturation, NaN -> INT64_MIN. On AArch64 frinti +
-/// fcvtzs round halves to even as the 360 does (simde's portable path rounded halves away from zero).
+/// fctid: round to int64 in the current rounding mode (the guest's: FPSCR.RN is mirrored into the host's) with PPC
+/// saturation, NaN -> INT64_MIN. The old expression was
+/// `isnan ? INT64_MIN : v > 2^63 ? INT64_MAX : simde_mm_cvtsd_si64(v)`. On x86 that is `cvtsd2si` (current mode,
+/// INT64_MIN out of range) and so is this helper; it differs only, as fctidz, at v == 2^63 (INT64_MAX, as on the
+/// 360). On AArch64 simde's portable version is `(int64_t)round(v)`: halves AWAY from zero (0.5 -> 1, 2.5 -> 3) in
+/// every mode, where the 360 and x86 give 0 and 2. `frinti` (to an integral double in the current mode, no inexact
+/// flag) and the saturating `fcvtzs` round as the 360 does: the helper CORRECTS that build.
 inline int64_t fctid(double v) noexcept {
   if (__builtin_isnan(v)) [[unlikely]]
     return INT64_MIN;
@@ -61,7 +98,9 @@ inline int64_t fctid(double v) noexcept {
 #endif
 }
 
-/// fctiw: the same to int32, as the s64 register image (NaN -> 0x0000000080000000, everything else sign extended).
+/// fctiw: the same to int32, as the s64 register image the old expression produced (NaN -> 0x0000000080000000,
+/// everything else sign extended). Old: `isnan ? 0x80000000U : v >= INT_MAX ? INT_MAX : simde_mm_cvtsd_si32(v)`;
+/// on x86 this is that expression, on AArch64 the halves are corrected as for fctid.
 inline int64_t fctiw(double v) noexcept {
   if (__builtin_isnan(v)) [[unlikely]]
     return int64_t(0x80000000U);
@@ -78,8 +117,12 @@ inline int64_t fctiw(double v) noexcept {
 #endif
 }
 
-/// div_inline: 0 for a zero divisor, 0 for the signed overflow (INT_MIN / -1), the C quotient otherwise. AArch64
-/// udiv/sdiv answer 0 for a zero divisor and never trap. A divisor known at compile time keeps the C expression.
+/// sa2-nx, third CPU round (codegen option div_inline): the integer divisions with the results the generated
+/// expressions gave: 0 for a zero divisor, 0 for the signed overflow (INT_MIN / -1), the C quotient otherwise.
+/// On AArch64 `udiv` / `sdiv` are defined for a zero divisor (they answer 0) and never trap, so the unsigned ones
+/// are the instruction alone and the signed ones add a select for the overflow, which `sdiv` answers with INT_MIN.
+/// The C expression needs its guards (division by zero is undefined there) and the compiler keeps them as a branch.
+/// A divisor known at compile time keeps the C expression: the compiler makes a multiplication of it.
 inline uint32_t divwu(uint32_t n, uint32_t d) noexcept {
 #if defined(__aarch64__)
   if (!__builtin_constant_p(d)) {
@@ -122,9 +165,14 @@ inline int64_t divd(int64_t n, int64_t d) noexcept {
   return (d && !(n == INT64_MIN && d == -1)) ? n / d : 0;
 }
 
-/// fp_copy_pairs: lfs without a mode, the value double(float) gives with the flush mode off; a denormal single is
-/// converted with integer arithmetic, so the function is pure and drops out when the register is not read again.
+/// Codegen option fp_copy_pairs: lfs directly followed by stfs of the same register.
+///
+/// lfs without a mode: the value `double(float)` gives with the flush mode off, in either mode and without touching
+/// the mode. Only a denormal single reads differently with the mode on; it is converted with integer arithmetic
+/// (normalise the fraction, rebuild the double), so the function is pure and the compiler removes it when the
+/// register is not read again.
 inline double SingleToDoublePure(uint32_t bits) noexcept {
+  REX_DIET_CENSUS(4);
   const uint32_t fraction = bits & 0x007FFFFFu;
   if ((bits & 0x7F800000u) == 0 && fraction != 0) [[unlikely]] {
     const int shift = __builtin_clz(fraction) - 8;  // 1..23: brings the leading one to bit 23
@@ -135,9 +183,181 @@ inline double SingleToDoublePure(uint32_t bits) noexcept {
   return double(std::bit_cast<float>(bits));
 }
 
-/// stfs of the value such an lfs loaded: float(double(single)) is the single again, a signalling NaN quieted.
+/// stfs of the value such an lfs loaded: `float(double(single))` with the mode off is the single again, except
+/// that the two conversions quiet a signalling NaN (they set the top fraction bit and keep the rest).
 inline uint32_t QuietSingleBits(uint32_t bits) noexcept {
+  REX_DIET_CENSUS(5);
   return (bits & 0x7FFFFFFFu) > 0x7F800000u ? (bits | 0x00400000u) : bits;
+}
+
+/// sa2-nx round 7 (codegen option fp_moves_modeless): the lfs/stfs conversions with the IEEE result, i.e. the one
+/// the conversion gives with the host's flush mode off, whatever the mode is. VMX code runs with the mode on (the
+/// 360's VMX flushes denormals); the scalar float loads and stores between its instructions used to switch it off and
+/// on again around each of them, and on the A57 every switch is an `msr fpcr` that costs as much as dozens of
+/// instructions (SA2's VMX-heavy game thread spent 20-26 % of its time right after one).
+/// The flush mode can change a single <-> double conversion only for a denormal single input (lfs), or a result in
+/// the single denormal range or a denormal double input (stfs). Those convert in the cold helpers below with the mode
+/// cleared for that one instruction (the volatile asm barriers keep the conversion between the two mode writes).
+namespace detail {
+#if defined(__aarch64__) || defined(_M_ARM64)
+#define REX_DIET_FP_BARRIER(x) __asm__ __volatile__("" : "+w"(x))
+#elif defined(__x86_64__) || defined(_M_X64)
+#define REX_DIET_FP_BARRIER(x) __asm__ __volatile__("" : "+x"(x))
+#else
+#define REX_DIET_FP_BARRIER(x) ((void)0)
+#endif
+
+[[gnu::noinline, gnu::cold]] inline double SingleToDoubleSlow(uint32_t bits) noexcept {
+  using P = rex::platform::FPSCRPlatform;
+  const auto saved = P::getcsr();
+  P::setcsr(decltype(saved)(saved & ~decltype(saved)(P::FlushMask)));
+  float f = std::bit_cast<float>(bits);
+  REX_DIET_FP_BARRIER(f);
+  double d = double(f);
+  REX_DIET_FP_BARRIER(d);
+  P::setcsr(saved);
+  return d;
+}
+
+[[gnu::noinline, gnu::cold]] inline float DoubleToSingleSlow(double d) noexcept {
+  using P = rex::platform::FPSCRPlatform;
+  const auto saved = P::getcsr();
+  P::setcsr(decltype(saved)(saved & ~decltype(saved)(P::FlushMask)));
+  REX_DIET_FP_BARRIER(d);
+  float f = float(d);
+  REX_DIET_FP_BARRIER(f);
+  P::setcsr(saved);
+  return f;
+}
+// The plain single-precision operations with the mode cleared (the cold paths of the *SingleAnyMode helpers).
+#define REX_DIET_SINGLE_SLOW(NAME, EXPR)                                        \
+  [[gnu::noinline, gnu::cold]] inline double NAME(double a, double b) noexcept { \
+    using P = rex::platform::FPSCRPlatform;                                     \
+    const auto saved = P::getcsr();                                             \
+    P::setcsr(decltype(saved)(saved & ~decltype(saved)(P::FlushMask)));         \
+    REX_DIET_FP_BARRIER(a);                                                     \
+    REX_DIET_FP_BARRIER(b);                                                     \
+    double r = double(float(EXPR));                                             \
+    REX_DIET_FP_BARRIER(r);                                                     \
+    P::setcsr(saved);                                                           \
+    return r;                                                                   \
+  }
+REX_DIET_SINGLE_SLOW(AddSingleSlow, a + b)
+REX_DIET_SINGLE_SLOW(SubSingleSlow, a - b)
+REX_DIET_SINGLE_SLOW(MulSingleSlow, a * b)
+REX_DIET_SINGLE_SLOW(DivSingleSlow, a / b)
+#undef REX_DIET_SINGLE_SLOW
+
+template <typename CR>
+[[gnu::noinline, gnu::cold]] inline void CompareSlow(CR& cr, double a, double b) noexcept {
+  using P = rex::platform::FPSCRPlatform;
+  const auto saved = P::getcsr();
+  P::setcsr(decltype(saved)(saved & ~decltype(saved)(P::FlushMask)));
+  REX_DIET_FP_BARRIER(a);
+  REX_DIET_FP_BARRIER(b);
+  cr.compare(a, b);
+  P::setcsr(saved);
+}
+#undef REX_DIET_FP_BARRIER
+}  // namespace detail
+
+/// lfs: the single's bits to the double register value. A denormal single (exponent 0, fraction not 0) takes the
+/// slow path; zero, normal, infinite and NaN inputs convert the same in either mode.
+inline double SingleToDoubleAnyMode(uint32_t bits) noexcept {
+  REX_DIET_CENSUS(0);
+  if (uint32_t((bits & 0x7FFFFFFFu) - 1u) < 0x007FFFFFu) [[unlikely]] {
+    REX_DIET_CENSUS(3);
+    return detail::SingleToDoubleSlow(bits);
+  }
+  return double(std::bit_cast<float>(bits));
+}
+
+/// stfs: the double register value to the stored single. 0 < |d| < 2^-126 (FLT_MIN; this includes every denormal
+/// double) takes the slow path: only there can the result be tiny. From FLT_MIN up, and for zero, infinity and NaN,
+/// neither an input flush nor an output flush can apply, on AArch64 (tininess before rounding) or x86 (after).
+inline float DoubleToSingleAnyMode(double d) noexcept {
+  REX_DIET_CENSUS(0);
+  const uint64_t a = std::bit_cast<uint64_t>(d) & 0x7FFFFFFFFFFFFFFFull;
+  if (a - 1u < 0x3810000000000000ull - 1u) [[unlikely]] {
+    REX_DIET_CENSUS(3);
+    return detail::DoubleToSingleSlow(d);
+  }
+  return float(d);
+}
+
+/// sasrt-nx (codegen option fp_compares_modeless, 2026-10-12): the same idea for the scalar float instructions the
+/// generator still switched the mode for between VMX instructions.
+///
+/// 0 < |d| < 2^-1022: a denormal double, the only kind of operand the flush mode reads differently (as zero).
+inline bool IsDenormalDouble(double d) noexcept {
+  const uint64_t a = std::bit_cast<uint64_t>(d) & 0x7FFFFFFFFFFFFFFFull;
+  return a - 1u < 0x000FFFFFFFFFFFFFull;
+}
+
+/// fcmpu / fcmpo: a compare writes no float result, so the mode can only change it through an operand: unless one is
+/// a denormal double the answer is the same in either mode. Those compare in the cold helper with the mode cleared.
+template <typename CR>
+inline void CompareAnyMode(CR& cr, double a, double b) noexcept {
+  REX_DIET_CENSUS(1);
+  if (IsDenormalDouble(a) || IsDenormalDouble(b)) [[unlikely]] {
+    REX_DIET_CENSUS(3);
+    detail::CompareSlow(cr, a, b);
+    return;
+  }
+  cr.compare(a, b);
+}
+
+/// frsp: the stfs conversion followed by the lfs one, each exact in either mode (above).
+inline double RoundToSingleAnyMode(double d) noexcept {
+  return SingleToDoubleAnyMode(std::bit_cast<uint32_t>(DoubleToSingleAnyMode(d)));
+}
+
+/// sasrt-nx (codegen option fp_mode_lookahead, 2026-10-12): fadds / fsubs / fmuls / fdivs between VMX instructions,
+/// with the result the instruction gives with the flush mode off, whatever the mode is: one or two scalar operations
+/// in the middle of vector code used to cost a switch to FPU mode and one back (two `msr fpcr` on the A57).
+/// The flush mode can change `double(float(a op b))` in three places only, and each is ruled out or sent to the cold
+/// helper (the plain expression with the mode cleared):
+///   - an operand that is a denormal double (the mode reads it as zero): tested first;
+///   - the double result of the operation being tiny: the mode then returns a zero (AArch64 flushes on tininess
+///     before rounding, x86 on a tiny inexact result), so a result that is not zero was not flushed and is the
+///     same in either mode; a zero result is accepted only where it is exact (x + (-x), x - x, a zero factor, a zero
+///     dividend) and recomputed otherwise;
+///   - the rounding to single and the widening back: RoundToSingleAnyMode (above).
+inline double AddSingleAnyMode(double a, double b) noexcept {
+  REX_DIET_CENSUS(2);
+  if (IsDenormalDouble(a) || IsDenormalDouble(b)) [[unlikely]] return detail::AddSingleSlow(a, b);
+  const double d = a + b;
+  if (d == 0.0 && a != -b) [[unlikely]] return detail::AddSingleSlow(a, b);
+  return RoundToSingleAnyMode(d);
+}
+inline double SubSingleAnyMode(double a, double b) noexcept {
+  REX_DIET_CENSUS(2);
+  if (IsDenormalDouble(a) || IsDenormalDouble(b)) [[unlikely]] return detail::SubSingleSlow(a, b);
+  const double d = a - b;
+  if (d == 0.0 && a != b) [[unlikely]] return detail::SubSingleSlow(a, b);
+  return RoundToSingleAnyMode(d);
+}
+inline double MulSingleAnyMode(double a, double b) noexcept {
+  REX_DIET_CENSUS(2);
+  if (IsDenormalDouble(a) || IsDenormalDouble(b)) [[unlikely]] return detail::MulSingleSlow(a, b);
+  const double d = a * b;
+  if (d == 0.0 && a != 0.0 && b != 0.0) [[unlikely]] return detail::MulSingleSlow(a, b);
+  return RoundToSingleAnyMode(d);
+}
+inline double DivSingleAnyMode(double a, double b) noexcept {
+  REX_DIET_CENSUS(2);
+  if (IsDenormalDouble(a) || IsDenormalDouble(b)) [[unlikely]] return detail::DivSingleSlow(a, b);
+  const double d = a / b;
+  if (d == 0.0 && a != 0.0) [[unlikely]] return detail::DivSingleSlow(a, b);
+  return RoundToSingleAnyMode(d);
+}
+
+/// fsel's test, FRA >= 0.0, on the bits: true for both zeros and every positive number and +infinity, false for every
+/// NaN and every negative number, denormals included (which the flush mode would read as -0: true). The same truth
+/// table as the comparison with the flush mode off, in either mode and without a float compare.
+inline bool GeZeroAnyMode(double a) noexcept {
+  const uint64_t b = std::bit_cast<uint64_t>(a);
+  return b <= 0x7FF0000000000000ull || b == 0x8000000000000000ull;
 }
 
 }  // namespace rex::ppc

@@ -1,6 +1,6 @@
 # Builds XMOW.nro (gears2-nx app layer over ReXGlue SDK NX + deko3d) and assembles out/sd/switch/XMOW/.
 #   powershell -ExecutionPolicy Bypass -File tools/build.ps1 -DevkitPro <devkitpro> [-Python python] [-Cmake cmake] [-Ninja ninja]
-#        [-Jobs 8] [-Versao 0.1.9-diag] [-Icone <256x256.jpg>] [-Reconfigurar] [-SomenteConfigurar]
+#        [-Jobs 8] [-Versao 0.1.9-diag] [-Icone <256x256.jpg>] [-Reconfigurar] [-SomenteConfigurar] [-Build <folder>] [-CmakeExtra <-D...>]
 # Inputs: sdk/ (tools/prepare_sdk.py), out/codegen (tools/codegen.ps1), out/shaders/out (tools/shaders.ps1),
 #         assets/game_root (tools/extract_iso.py). The ELF is kept next to the NRO hash for addr2line on crash logs.
 param(
@@ -12,14 +12,16 @@ param(
     [string]$Versao = '0.1.9-diag',
     [string]$Icone = '',
     [switch]$Reconfigurar,
-    [switch]$SomenteConfigurar
+    [switch]$SomenteConfigurar,
+    [string]$Build = '',
+    [string[]]$CmakeExtra = @()
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
 $source = Join-Path $Root 'app'
 $sdk = Join-Path $Root 'sdk'
 $codegen = Join-Path $Root 'out\codegen'
-$build = Join-Path $Root 'out\build'
+$build = if ($Build) { $Build } else { Join-Path $Root 'out\build' }
 $logs = Join-Path $Root 'out\logs'
 $elfDir = Join-Path $Root 'out\elf'
 $sd = Join-Path $Root 'out\sd\switch\XMOW'
@@ -51,6 +53,7 @@ if ($Reconfigurar -or -not (Test-Path (Join-Path $build 'build.ninja'))) {
         '-DFETCHCONTENT_FULLY_DISCONNECTED=ON',
         "-DXMOW_NRO_VERSION=$Versao"
     )
+    $arguments += $CmakeExtra
     if ($Icone) { $arguments += "-DXMOW_ICON=$((Resolve-Path $Icone).Path.Replace('\','/'))" }
     $ErrorActionPreference = 'Continue'
     & $Cmake @arguments *> $configLog

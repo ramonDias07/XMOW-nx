@@ -18,6 +18,8 @@
 #include <rex/logging.h>
 #include <rex/rex_app.h>
 #include <rex/runtime.h>
+
+#include "xmow_pgo.h"
 #include <rex/system.h>
 #include <rex/ui/overlay/achievement_notification.h>
 
@@ -127,9 +129,17 @@ class XmowApp : public rex::ReXApp {
     // The same file as paths.config_path (OnConfigurePaths). The XDBF catalog is loaded once the module is set.
     gow2::menu::Instalar(package_ / "xmow.toml", runtime() && runtime()->kernel_state() ? &achievements() : nullptr);
     gow2::cpu::Configurar();
+    // 0.1.37: the PGO-instrumented build (XMOW_PGO=generate) saves its counts to pgo/ every 2 minutes (nothing otherwise).
+    xmow::pgo::Start();
+  }
+
+  // The PGO-instrumented build saves its counts when the game loses focus (HOME menu): it may be closed from there.
+  void OnWindowFocusChanged(bool focused) override {
+    if (!focused) xmow::pgo::DumpNow();
   }
 
   void OnShutdown() override {
+    xmow::pgo::Stop();
 #if defined(__SWITCH__)
     xmow::cpu_clock::Restaurar();  // 0.1.35: the CPU rate the system had before xmow_cpu_mhz (nothing when not set)
 #endif

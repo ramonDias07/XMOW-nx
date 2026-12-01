@@ -109,8 +109,8 @@ void XmowNieblaClasificada(bool frontal) {
   t.store(t.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);  // one writer (the ring thread)
 }
 
-// Live (kHotReload): the menu changes them at once, SAVE AND CLOSE keeps them in xmow.toml.
-REXCVAR_DEFINE_INT32(xmow_escala_interna, 100, "XMOW",
+// Live (kHotReload): the menu changes them at once, closing the menu writes them to xmow.toml.
+REXCVAR_DEFINE_INT32(xmow_escala_interna, 75, "XMOW",
                      "Internal resolution in percent of 1280x720 (UE3 ScreenPercentage, the engine upscales the 3D "
                      "view; HUD stays at 720): 100 = 1280x720, 85 = 1088x612, 75 = 960x540, 67 = 854x480, 50 = 640x360. "
                      "Live: applied at the start of the next game frame")
@@ -129,13 +129,13 @@ REXCVAR_DEFINE_BOOL(xmow_escala_auto, false, "XMOW",
                     "Handheld automatic internal resolution: GPU clock of 600 MHz or more -> 100 (1280x720), less -> 75 "
                     "(960x540), after the new tier is seen for 5 s. Docked uses xmow_dock_escala_interna. Off = "
                     "xmow_escala_interna. Live");
-REXCVAR_DEFINE_INT32(xmow_sombras, 0, "XMOW",
+REXCVAR_DEFINE_INT32(xmow_sombras, 1, "XMOW",
                      "Dynamic shadows: 0 = all (the game's settings), 1 = reduced (MaxShadowResolution halved, shadow "
                      "filter quality bias -1), 2 = off (DynamicShadows = False). Applied at the next start "
                      "(latched at the first settings load; a change in the menu is only saved)")
     .range(0, 2);
 // 0.1.20: engine detail that cuts draws (offsets verified in LoadFromIni sub_825838A0, see kCamposDetalle below).
-REXCVAR_DEFINE_INT32(xmow_detalle, 0, "XMOW",
+REXCVAR_DEFINE_INT32(xmow_detalle, 2, "XMOW",
                      "Engine detail (UE3 system settings, cuts draws in open views): 0 = as the game, 1 = reduced "
                      "(DetailMode -1, particle and skeletal mesh LOD bias +1, static and dynamic decals off, foliage "
                      "draw radius x0.75), 2 = low (DetailMode 0 = low, LOD biases +2, decals off, motion blur, depth of "
@@ -149,7 +149,7 @@ REXCVAR_DEFINE_INT32(xmow_detalle, 0, "XMOW",
 // 0.1.29: applied per map, when the game opens a map package (XmowIluminacaoPorMapa, from gow2_gpu.cpp's package hook):
 // a gameplay map ("<map>_p.xxx") gets NONE, the frontend (before the first map, and WStart.xxx) keeps the game's
 // value. Test 35: the title and menus are lit only by movable lights, NONE left them dark.
-REXCVAR_DEFINE_INT32(xmow_iluminacao, 0, "XMOW",
+REXCVAR_DEFINE_INT32(xmow_iluminacao, 2, "XMOW",
                      "Lighting: 0 = standard (the game's), 2 = none (DynamicLights = False: no dynamic lights or their "
                      "passes) on gameplay maps only; the title and menus always keep the game's lights. Applied when "
                      "the next map loads")

@@ -84,7 +84,7 @@ extern "C" char* fake_heap_end;  // libnx / libsysbase: the end of the heap sbrk
 
 #include "xmow_cpu33.h"
 
-REXCVAR_DEFINE_INT32(xmow_material_replay, 0, "XMOW",
+REXCVAR_DEFINE_INT32(xmow_material_replay, 2, "XMOW",
                      "0.1.33: material shader parameters (UE3 FMaterialShaderParameters::Set, sub_828C3270) are "
                      "evaluated once per material, shader and view in each scene render, and the later draws that use "
                      "the same material replay the same RHI calls instead of evaluating every expression again. 0 = "

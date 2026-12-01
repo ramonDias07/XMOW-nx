@@ -69,6 +69,31 @@ index 5a6120e..8b80479 100644
  };
  
  }  // namespace rex::filesystem
+diff --git a/include/rex/input/filtro_mando.h b/include/rex/input/filtro_mando.h
+new file mode 100644
+index 0000000..efb6013
+--- /dev/null
++++ b/include/rex/input/filtro_mando.h
+@@ -0,0 +1,19 @@
++// A game's own use of the controller before the game sees it (an options menu opened with a button combination). The
++// Switch input driver calls the filter on every poll of a connected controller with the buttons held (HidNpadButton_*
++// bits) and the controller's slot; if it returns true the game sees that controller idle (no buttons, centered
++// sticks) for that poll.
++
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++
++namespace rex::input {
++
++using FiltroMando = bool (*)(size_t ranura, uint64_t botones);
++void FijarFiltroMando(FiltroMando filtro);
++// XMOW 0.1.34b: true = the SDK's own button shortcuts (L3 + R3 capture, ZL + ZR combinations) do nothing (the port's
++// bench, so a press cannot dump or trace in the middle of a measured window).
++void BloquearAtajos(bool bloqueados);
++
++}  // namespace rex::input
 diff --git a/include/rex/logging/api.h b/include/rex/logging/api.h
 index be0497b..aec0656 100644
 --- a/include/rex/logging/api.h
@@ -561,6 +586,77 @@ index d703d34..fce5af2 100644
    const GuestOutputPaintConfig& GetGuestOutputPaintConfigFromUIThread() const {
      return guest_output_paint_config_;
    }
+diff --git a/include/rex/ui/superposicion.h b/include/rex/ui/superposicion.h
+new file mode 100644
+index 0000000..17a77f3
+--- /dev/null
++++ b/include/rex/ui/superposicion.h
+@@ -0,0 +1,65 @@
++// A few lines of text the deko3d presenter paints over the guest output (a game's options menu), centered in a black
++// box with the FPS counter's dot font: no ImGui and no UI drawer, so presentation stays on the game's thread (a UI
++// drawer moves every paint to the UI thread; Dead Space 3's screen went black that way). Upper-case letters, digits,
++// space and . : / ( ) - + > ! , x, plus % ' = (build 0.1.43); lower case letters draw as upper case (except 'x', the
++// times sign). Anything else is blank. The box holds 16 lines of 44 characters and, under them, the marquee line.
++// Thread-safe; an empty list takes it away.
++//
++// Build 0.1.47 (achievements with icons, console/RetroArch style). The box is rasterized at twice its old resolution
++// on the CPU (same size on screen), which allows, with no new shader:
++//  - '\x01' in a line: the rest of the line is drawn in the small font (half size, grey), starting at the column of the
++//    marker. A small run holds two rows inside the line (it wraps at a space, or at '\n'); about 76 characters per row
++//    from column 6.
++//  - '\x02' in a line: a blank cell; the rest of the line is drawn dim grey (a locked achievement).
++//  - icons (IconoEnLinea): an RGBA image composited into the box, 16x16 texels in one line or 32x32 over its line and
++//    the next, from character column `columna` (the caller leaves those columns blank).
++// Build 0.1.50: '\x03' in a line: the rest of the line is drawn in the big font (each dot 4x4 texels, a character is two
++//    columns wide and two lines tall: leave the next line empty); from the marker's column, 16 characters at most fit
++//    from column 11. Icons may be up to 6 lines (see IconoEnLinea::filas).
++// The notification (AvisarSuperposicion*) box is cropped to the width of its widest line, in the top-right corner.
++
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <vector>
++
++namespace rex::ui {
++
++void FijarSuperposicion(std::vector<std::string> lineas);
++// Shows a short notification when the menu is closed. Empty lines clear it.
++void AvisarSuperposicion(std::vector<std::string> lineas);
++// The marquee line: one extra line at the bottom of the menu box. Up to 44 characters it stays still; longer, it scrolls
++// one character every ~6 presented frames (the text, three spaces, the text again). An empty string hides it. It is shown
++// with the menu (FijarSuperposicion), not with the notification (AvisarSuperposicion).
++void FijarLetreiro(std::string texto);
++
++// An icon: R8G8B8A8, straight alpha, `ancho` x `alto` texels (DecodificarIcono gives 32x32 at most).
++struct IconoSuperposicion {
++  uint32_t id = 0;  // the caller's key (an achievement's image id), only for logs
++  uint32_t ancho = 0, alto = 0;
++  std::vector<uint8_t> rgba;
++};
++using IconoCompartido = std::shared_ptr<const IconoSuperposicion>;
++
++struct IconoEnLinea {
++  uint32_t linea = 0;    // the line it starts on (0 = the first)
++  uint32_t columna = 0;  // the first character column it covers (16x16: two columns; 32x32: three)
++  uint32_t filas = 2;    // 1: 16x16 in its line; 2: 32x32 over its line and the next; n (up to 6): n*16 square texels
++                         // (6: 96x96, 8 character columns wide). A source smaller than that is scaled up bilinearly.
++  bool gris = false;     // drawn dark grey (luminance x 0.35): a locked achievement
++  IconoCompartido icono;  // null: nothing is drawn (the text-only layout)
++};
++
++// The menu with icons. FijarSuperposicion(lineas) is this with no icons.
++void FijarSuperposicionConIconos(std::vector<std::string> lineas, std::vector<IconoEnLinea> iconos);
++// The notification with one icon (a null icon: text only). AvisarSuperposicion(lineas) is this with no icon.
++void AvisarSuperposicionConIcono(std::vector<std::string> lineas, IconoEnLinea icono);
++// A PNG (an achievement image of the game's XDBF) decoded and box-filtered down to 32x32 at most. Null if it does not
++// decode.
++// `lado_maximo` (build 0.1.50, default 32) is the size it is reduced to: ask for 96 for an icon drawn over 6 lines.
++IconoCompartido DecodificarIcono(uint32_t id, const uint8_t* datos, size_t tamano, uint32_t lado_maximo = 32);
++
++}  // namespace rex::ui
 diff --git a/include/rex/ui/switch_apm.h b/include/rex/ui/switch_apm.h
 index e0ab136..52344ad 100644
 --- a/include/rex/ui/switch_apm.h
@@ -1973,6 +2069,19 @@ index 3a1bebb..5c1ec44 100644
      }
      for (int i = 0; kicked_value && i < 32; ++i, kicked_value >>= 1) {
        if (kicked_value & 1) {
+diff --git a/src/core/clock.cpp b/src/core/clock.cpp
+index ae72b7a..a0c4a15 100644
+--- a/src/core/clock.cpp
++++ b/src/core/clock.cpp
+@@ -17,7 +17,7 @@
+ #include <rex/cvar.h>
+ #include <rex/math.h>
+ 
+-REXCVAR_DEFINE_BOOL(clock_no_scaling, false, "Clock",
++REXCVAR_DEFINE_BOOL(clock_no_scaling, true, "Clock",
+                     "Disable clock scaling (inverted: false = scaling enabled)");
+ 
+ REXCVAR_DEFINE_BOOL(clock_source_raw, false, "Clock", "Use raw clock source without scaling");
 diff --git a/src/core/exception_handler_switch.cpp b/src/core/exception_handler_switch.cpp
 index acc47d0..9ceefe7 100644
 --- a/src/core/exception_handler_switch.cpp
@@ -2043,7 +2152,7 @@ index 34cd4ed..72f2deb 100644
      size_t cur = begin;
      while (cur < end) {
 diff --git a/src/core/logging.cpp b/src/core/logging.cpp
-index 2097fed..bd41c67 100644
+index 2097fed..4ac5eb0 100644
 --- a/src/core/logging.cpp
 +++ b/src/core/logging.cpp
 @@ -10,10 +10,14 @@
@@ -2061,18 +2170,29 @@ index 2097fed..bd41c67 100644
  #include <unordered_map>
  #include <vector>
  
-@@ -34,6 +38,11 @@
+@@ -34,7 +38,12 @@
  #include <spdlog/sinks/stdout_sinks.h>
  #endif
  
+-REXCVAR_DEFINE_STRING(log_level, "info", "Log",
 +#if REX_PLATFORM_SWITCH
 +// Only for RexSwitchSetCurrentThreadPriority (log_async_prioridad). It does not include switch.h.
 +#include "threading_switch.h"
 +#endif
 +
- REXCVAR_DEFINE_STRING(log_level, "info", "Log",
++REXCVAR_DEFINE_STRING(log_level, "off", "Log",
                        "Global log level: trace, debug, info, warn, error, critical, off")
      .allowed({"trace", "debug", "info", "warn", "error", "critical", "off"});
+ 
+@@ -101,7 +110,7 @@ REXCVAR_DEFINE_INT32(log_max_files, 20, "Log", "Max number of rotated log files
+  *      call blocks. See docs/platform-notes.md (Threads).
+  * ================================================================================================
+  */
+-REXCVAR_DEFINE_BOOL(log_async, false, "Log",
++REXCVAR_DEFINE_BOOL(log_async, true, "Log",
+                     "Escribir el log desde un hilo aparte (el hilo que llama solo encola). Quita los "
+                     "tirones del volcado periodico; false pierde los ultimos mensajes si hay cuelgue")
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 @@ -110,6 +119,37 @@ REXCVAR_DEFINE_INT32(log_async_cola, 8192, "Log", "Mensajes que caben en la cola
      .range(256, 65536)
      .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -3205,7 +3325,7 @@ index 15e12ce..40eff8f 100644
    if (file_handle_->SetLength(length)) {
      return X_STATUS_SUCCESS;
 diff --git a/src/input/switch/switch_input_driver.cpp b/src/input/switch/switch_input_driver.cpp
-index ccf5e2a..df6f0c0 100644
+index ccf5e2a..133a683 100644
 --- a/src/input/switch/switch_input_driver.cpp
 +++ b/src/input/switch/switch_input_driver.cpp
 @@ -18,11 +18,40 @@
@@ -3215,7 +3335,7 @@ index ccf5e2a..df6f0c0 100644
 +
 +// The deko3d presenter's FPS counter (rex/ui/deko3d presentador.cpp reads it on every paint), defined here so that a
 +// build without the deko3d presenter still links.
-+REXCVAR_DEFINE_BOOL(switch_contador_fps, false, "UI/Switch",
++REXCVAR_DEFINE_BOOL(switch_contador_fps, true, "UI/Switch",
 +                    "Contador de FPS y del peor hueco entre imagenes, arriba a la izquierda (presentador deko3d); "
 +                    "ZL + ZR + arriba lo enciende y apaga");
 +REXCVAR_DEFINE_BOOL(switch_atajos_depuracion, false, "UI/Switch",
@@ -3234,7 +3354,7 @@ index ccf5e2a..df6f0c0 100644
 +REXCVAR_DEFINE_BOOL(switch_omitir_pedido, false, "UI/Switch", "Siguiente modo de omision pedido (lo limpia quien lo hace)");
 +// Set by ZL + ZR + Down, taken (and cleared) by the game's graphics system at its next Swap.
 +REXCVAR_DEFINE_BOOL(switch_captura_pedida, false, "UI/Switch", "Captura pedida (la limpia quien la hace)");
-+REXCVAR_DEFINE_BOOL(switch_atajo_contador_fps, true, "UI/Switch",
++REXCVAR_DEFINE_BOOL(switch_atajo_contador_fps, false, "UI/Switch",
 +                    "ZL + ZR + arriba enciende y apaga el contador de FPS en vez de abrir el menu de depuracion (F3), "
 +                    "que pasa todo el pintado al hilo de la interfaz");
  #include <rex/ui/ui_event.h>
@@ -7791,7 +7911,7 @@ index 7755dc3..53206d3 100644
          impl_->sobremesa_efectivo_visto = true;
          impl_->sobremesa_efectivo = sobremesa;
 diff --git a/src/x360/deko/destinos.cpp b/src/x360/deko/destinos.cpp
-index dcd46c7..f9cd4b6 100644
+index dcd46c7..c6c4f35 100644
 --- a/src/x360/deko/destinos.cpp
 +++ b/src/x360/deko/destinos.cpp
 @@ -4,18 +4,27 @@
@@ -7976,7 +8096,7 @@ index dcd46c7..f9cd4b6 100644
 +                    "deko3d (prueba): el intercambio tambien desde destinos k_2_10_10_10_FLOAT (la escena). NO es "
 +                    "exacto: la copia recorta lo que el formato 7e3 no guarda (negativos, NaN, mas de 31,875) y el "
 +                    "intercambio no. false = esos se siguen copiando");
-+REXCVAR_DEFINE_BOOL(xmow_dk_resolve_unico, true, "XMOW",
++REXCVAR_DEFINE_BOOL(xmow_dk_resolve_unico, false, "XMOW",
 +                    "deko3d: un resolve de color igual al anterior hacia la misma textura (mismo destino de origen, "
 +                    "rectangulo, formato y posicion) sin nada escrito en el origen ni en la textura desde entonces se "
 +                    "salta: copiaria los mismos pixeles");
@@ -8058,7 +8178,7 @@ index dcd46c7..f9cd4b6 100644
 +// 1 = linear (painted at the swapchain's size, bilinear), 2 = CAS (painted at the swapchain's size, also when it is the
 +// same size as the source: a pure sharpener), 3 = FSR1 EASU (only when the output is larger than the source; otherwise CAS
 +// when xmow_nitidez > 0, else off). With FXAA on the upscaler stays off (the FXAA pass keeps the resample). Live.
-+REXCVAR_DEFINE_INT32(xmow_ampliador, 0, "XMOW",
++REXCVAR_DEFINE_INT32(xmow_ampliador, 3, "XMOW",
 +                     "Output upscaler: 0 = off (exactly the previous path), 1 = linear (smooth resize at the output "
 +                     "size), 2 = CAS (sharpens, also at the same size), 3 = FSR1 EASU (edge-aware, only when the output "
 +                     "is larger than 1280x720; otherwise CAS when xmow_nitidez > 0, else off). Off with FXAA on. Live")
@@ -15974,99 +16094,3 @@ index 8118904..eb06507 100644
    }
  }
  
-diff --git a/include/rex/input/filtro_mando.h b/include/rex/input/filtro_mando.h
-new file mode 100644
-index 0000000..efb6013
---- /dev/null
-+++ b/include/rex/input/filtro_mando.h
-@@ -0,0 +1,19 @@
-+// A game's own use of the controller before the game sees it (an options menu opened with a button combination). The
-+// Switch input driver calls the filter on every poll of a connected controller with the buttons held (HidNpadButton_*
-+// bits) and the controller's slot; if it returns true the game sees that controller idle (no buttons, centered
-+// sticks) for that poll.
-+
-+#pragma once
-+
-+#include <cstddef>
-+#include <cstdint>
-+
-+namespace rex::input {
-+
-+using FiltroMando = bool (*)(size_t ranura, uint64_t botones);
-+void FijarFiltroMando(FiltroMando filtro);
-+// XMOW 0.1.34b: true = the SDK's own button shortcuts (L3 + R3 capture, ZL + ZR combinations) do nothing (the port's
-+// bench, so a press cannot dump or trace in the middle of a measured window).
-+void BloquearAtajos(bool bloqueados);
-+
-+}  // namespace rex::input
-diff --git a/include/rex/ui/superposicion.h b/include/rex/ui/superposicion.h
-new file mode 100644
-index 0000000..17a77f3
---- /dev/null
-+++ b/include/rex/ui/superposicion.h
-@@ -0,0 +1,65 @@
-+// A few lines of text the deko3d presenter paints over the guest output (a game's options menu), centered in a black
-+// box with the FPS counter's dot font: no ImGui and no UI drawer, so presentation stays on the game's thread (a UI
-+// drawer moves every paint to the UI thread; Dead Space 3's screen went black that way). Upper-case letters, digits,
-+// space and . : / ( ) - + > ! , x, plus % ' = (build 0.1.43); lower case letters draw as upper case (except 'x', the
-+// times sign). Anything else is blank. The box holds 16 lines of 44 characters and, under them, the marquee line.
-+// Thread-safe; an empty list takes it away.
-+//
-+// Build 0.1.47 (achievements with icons, console/RetroArch style). The box is rasterized at twice its old resolution
-+// on the CPU (same size on screen), which allows, with no new shader:
-+//  - '\x01' in a line: the rest of the line is drawn in the small font (half size, grey), starting at the column of the
-+//    marker. A small run holds two rows inside the line (it wraps at a space, or at '\n'); about 76 characters per row
-+//    from column 6.
-+//  - '\x02' in a line: a blank cell; the rest of the line is drawn dim grey (a locked achievement).
-+//  - icons (IconoEnLinea): an RGBA image composited into the box, 16x16 texels in one line or 32x32 over its line and
-+//    the next, from character column `columna` (the caller leaves those columns blank).
-+// Build 0.1.50: '\x03' in a line: the rest of the line is drawn in the big font (each dot 4x4 texels, a character is two
-+//    columns wide and two lines tall: leave the next line empty); from the marker's column, 16 characters at most fit
-+//    from column 11. Icons may be up to 6 lines (see IconoEnLinea::filas).
-+// The notification (AvisarSuperposicion*) box is cropped to the width of its widest line, in the top-right corner.
-+
-+#pragma once
-+
-+#include <cstddef>
-+#include <cstdint>
-+#include <memory>
-+#include <string>
-+#include <vector>
-+
-+namespace rex::ui {
-+
-+void FijarSuperposicion(std::vector<std::string> lineas);
-+// Shows a short notification when the menu is closed. Empty lines clear it.
-+void AvisarSuperposicion(std::vector<std::string> lineas);
-+// The marquee line: one extra line at the bottom of the menu box. Up to 44 characters it stays still; longer, it scrolls
-+// one character every ~6 presented frames (the text, three spaces, the text again). An empty string hides it. It is shown
-+// with the menu (FijarSuperposicion), not with the notification (AvisarSuperposicion).
-+void FijarLetreiro(std::string texto);
-+
-+// An icon: R8G8B8A8, straight alpha, `ancho` x `alto` texels (DecodificarIcono gives 32x32 at most).
-+struct IconoSuperposicion {
-+  uint32_t id = 0;  // the caller's key (an achievement's image id), only for logs
-+  uint32_t ancho = 0, alto = 0;
-+  std::vector<uint8_t> rgba;
-+};
-+using IconoCompartido = std::shared_ptr<const IconoSuperposicion>;
-+
-+struct IconoEnLinea {
-+  uint32_t linea = 0;    // the line it starts on (0 = the first)
-+  uint32_t columna = 0;  // the first character column it covers (16x16: two columns; 32x32: three)
-+  uint32_t filas = 2;    // 1: 16x16 in its line; 2: 32x32 over its line and the next; n (up to 6): n*16 square texels
-+                         // (6: 96x96, 8 character columns wide). A source smaller than that is scaled up bilinearly.
-+  bool gris = false;     // drawn dark grey (luminance x 0.35): a locked achievement
-+  IconoCompartido icono;  // null: nothing is drawn (the text-only layout)
-+};
-+
-+// The menu with icons. FijarSuperposicion(lineas) is this with no icons.
-+void FijarSuperposicionConIconos(std::vector<std::string> lineas, std::vector<IconoEnLinea> iconos);
-+// The notification with one icon (a null icon: text only). AvisarSuperposicion(lineas) is this with no icon.
-+void AvisarSuperposicionConIcono(std::vector<std::string> lineas, IconoEnLinea icono);
-+// A PNG (an achievement image of the game's XDBF) decoded and box-filtered down to 32x32 at most. Null if it does not
-+// decode.
-+// `lado_maximo` (build 0.1.50, default 32) is the size it is reduced to: ask for 96 for an icon drawn over 6 lines.
-+IconoCompartido DecodificarIcono(uint32_t id, const uint8_t* datos, size_t tamano, uint32_t lado_maximo = 32);
-+
-+}  // namespace rex::ui

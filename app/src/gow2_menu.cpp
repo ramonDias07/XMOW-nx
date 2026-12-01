@@ -1,31 +1,37 @@
-// XMOW - the port's menus, following the menu template shared by the author's ports (quick menu, advanced settings;
-// the compiled reference is the Budokai 3 deko port, Budokai3-nx app/src/main.cpp).
+// XMOW - the port's menu, following the shared port menu template (menu_rapido.h,
+// menu_avancado.h; the compiled reference is the Budokai 3 deko port, Budokai3-nx app/src/main.cpp) and, since
+// 0.1.39, the Lost Planet 3 menu (lp3-nx app/src/game_menu.cpp): same open combo, tab order, row order, ON/OFF values,
+// "*" restart rows and saving on close. The renderer is still the overlay below (no ImGui).
 //
-//   + and - together : QUICK MENU   internal resolution, shadows, output resolution, official GPU boost,
-//                                    height fog, FPS counter, mute, SAVE AND CLOSE, RESTORE DEFAULTS
-//   L + R + Right    : ADVANCED     level 1 = categories + SAVE TO CONFIG; level 2 = the options of one category
-//                                    (tables in xmow_menu_tabelas.h) + SAVE TO CONFIG
-//   L + R + Left     : ACHIEVEMENTS 6 per page with icons, A = detail card, B = back / close, unlock toast
-//                                    (catalog, state and icons from the game's own XDBF at run time)
-//   (L3 + R3 is the SDK's frame capture: not handled here, it keeps working with a menu open.)
+// 0.1.39: ONE menu with tabs. L / R switch tabs (wrapping), each tab remembers its row.
+//   + and - together : opens the menu (always on the SETTINGS tab) and closes it again. + alone also closes it.
+//   Tabs in order: SETTINGS, ACHIEVEMENTS (6 per page with icons, A = detail card, B = back from the card, unlock toast;
+//   catalog, state and icons from the game's own XDBF at run time), CONTROLS, then the developer / advanced tabs
+//   (GRAPHICS, FRAME PACING, GPU AND CACHE, DEKO RENDERING, AUDIO, PORT FIXES, LOGS AND DIAGNOSTICS) and, only with
+//   xmow_bench.toml beside the NRO, TESTS (the options tabs are tables in xmow_menu_tabelas.h).
+//   The old L + R + Right / L + R + Left shortcuts are gone. (L3 + R3 is the SDK's frame capture: not handled here, it
+//   keeps working with a menu open.)
 //
 // The deko3d presenter paints the box (rex/ui/superposicion.h: FijarSuperposicion, up to 16 rows of 44 columns, and
 // FijarLetreiro, the scrolling help line under it); no ImGui, which would move presentation to the UI thread.
 //
 // Behaviour (template):
-//  - Up / Down move the row (wrapping), Left / Right / A change the value (Left goes back), A on SAVE / RESTORE runs it.
-//    Level 2 of the advanced menu: L / R switch category, B goes back to level 1; B on level 1 or in the quick menu
-//    closes. Rows scroll in a 13-row window; the title shows row/total.
-//  - Rows without (R) apply LIVE (the cvar is set at once). Rows with (R) are only read at start: the new value is kept
-//    in the menu (pendientes) and only written on SAVE (the cvar too when the SDK accepts it after start; the init-only
-//    ones only go to the config file).
-//  - B closes WITHOUT saving: live changes stay applied until the game closes, unsaved (R) changes are dropped.
-//  - While a menu is open the game sees the controller idle; after closing, the game's input stays blocked until every
-//    button is released (the B that closed it never reaches the game), and the + - / L R Right chords never leak.
-//  - SAVE (both menus) rewrites only the menu's keys inside xmow.toml, keeping every other line and comment (see
-//    EscribirConfig: rex::cvar::SaveConfig is NOT used, it would rewrite the whole file).
-//  - RESTORE DEFAULTS (quick menu, A twice) resets every cvar of both menus to its compiled-in default, the video mode
-//    and saves.
+//  - Up / Down move the row (wrapping), Left / Right / A change the value (Left goes back), A on RESTORE DEFAULTS /
+//    FACTORY SETTINGS runs it (twice). The title row shows "(L) TAB (R)", the tab number and the row number; rows scroll
+//    in a 13-row window.
+//  - Rows without "*" apply LIVE (the cvar is set at once). Rows with "*" are only read at start: the new value is kept
+//    in the menu (pendientes), shown with "(NEXT START)" while it differs from the running one, and written when the menu
+//    closes (the cvar is not touched: the init-only ones only go to the config file).
+//  - SAVING: when the menu closes (+ or the combo) every key of the menu is written to xmow.toml if anything changed. No
+//    SAVE rows, B does nothing outside an achievement's card or the bench list (it goes back there).
+//  - While the menu is open the game sees the controller idle; after closing, the game's input stays blocked until every
+//    button is released (the + that closed it never reaches the game), and the + - chord never leaks.
+//  - The write rewrites only the menu's keys inside xmow.toml, keeping every other line and comment (see EscribirConfig:
+//    rex::cvar::SaveConfig is NOT used, it would rewrite the whole file).
+//  - RESTORE DEFAULTS (A twice) resets every cvar of the menu to the user's defaults: the values of xmow_padrao.toml
+//    beside the NRO when that file exists (read at start, no rebuild needed to change them), else the compiled-in ones.
+//    FACTORY SETTINGS (A twice) goes back to the port's original values (kFabrica in xmow_menu_tabelas.h).
+//  - An option lives in exactly one tab. SETTINGS shows some table options through a generic row (kOpcion).
 //
 // Threads: the filter runs on the input thread (Switch input driver, every poll of a connected controller). All menu
 // state is behind one mutex; cvars are written with rex::cvar::SetFlagByName (the registry's own lock). No std::thread
@@ -98,26 +104,30 @@ constexpr uint64_t kArriba = HidNpadButton_Up | HidNpadButton_StickLUp;
 constexpr uint64_t kAbajo = HidNpadButton_Down | HidNpadButton_StickLDown;
 constexpr uint64_t kIzquierda = HidNpadButton_Left | HidNpadButton_StickLLeft;
 constexpr uint64_t kDerecha = HidNpadButton_Right | HidNpadButton_StickLRight;
-constexpr uint64_t kAcordeRapido = HidNpadButton_Plus | HidNpadButton_Minus;                     // + and - together
-constexpr uint64_t kAcordeAvanzado = HidNpadButton_L | HidNpadButton_R | HidNpadButton_Right;  // L + R + Right
-constexpr uint64_t kAcordeConquistas = HidNpadButton_L | HidNpadButton_R | HidNpadButton_Left;  // L + R + Left
+constexpr uint64_t kBotonMas = HidNpadButton_Plus;                            // + closes the menu (and saves)
+constexpr uint64_t kAcordeRapido = HidNpadButton_Plus | HidNpadButton_Minus;  // + and - together: opens / closes the menu
 #else
 constexpr uint64_t kBotonA = 0, kBotonB = 0, kBotonL = 0, kBotonR = 0, kArriba = 0, kAbajo = 0, kIzquierda = 0,
-                   kDerecha = 0, kAcordeRapido = 0, kAcordeAvanzado = 0, kAcordeConquistas = 0;
+                   kDerecha = 0, kBotonMas = 0, kAcordeRapido = 0;
 #endif
-constexpr uint64_t kControles = kArriba | kAbajo | kIzquierda | kDerecha | kBotonA | kBotonB | kBotonL | kBotonR;
+constexpr uint64_t kControles =
+    kArriba | kAbajo | kIzquierda | kDerecha | kBotonA | kBotonB | kBotonL | kBotonR | kBotonMas;
 
 constexpr size_t kColumnas = 44;  // overlay columns
 constexpr int kVisibles = 13;     // rows between title and footer; more rows scroll
 
-constexpr char kAyudaGuardarConfig[] = "WRITES THE CURRENT SETTINGS TO THE CONFIG FILE ON THE SD CARD.";
-constexpr char kAvisoGuardado[] = "SAVED TO THE CONFIG FILE. (R) OPTIONS APPLY AFTER A RESTART.";
 constexpr char kAvisoFallo[] = "COULD NOT WRITE THE CONFIG FILE. CHECK THE SD CARD.";
-constexpr char kSufijoReinicio[] = " (R) NEEDS A RESTART TO APPLY.";
+constexpr char kSufijoReinicio[] = " * RESTART THE GAME TO APPLY THIS SETTING.";
 constexpr char kAyudaPruebas[] =
     "AUTOMATIC TESTS FROM XMOW BENCH.TOML BESIDE XMOW.NRO. PAUSE THE GAME FIRST, THEN A STARTS A TEST: IT CHANGES THE "
     "OPTIONS BY ITSELF, MEASURES AND PUTS EVERYTHING BACK. THE CORNER SHOWS THE STEP, THEN DONE. B ABORTS. NOTHING IS "
     "SAVED. A LIVE TEST IS PLAYED NORMALLY; A ON TESTS STOPS IT.";
+// Footer hint lines (44 columns; the font has no lower case). Restart row selected: the LP3 note "* Must restart ...".
+constexpr char kPie[] = "ARROWS: CHANGE  L/R: TABS  +: CLOSE";
+constexpr char kPieReinicio[] = "* RESTART THE GAME TO APPLY  +: CLOSE";
+constexpr char kPieConquistas[] = "ARROWS  A: DETAILS  L/R: TABS  +: CLOSE";
+constexpr char kPieFicha[] = "LEFT/RIGHT: PREV/NEXT  B: BACK  +: CLOSE";
+constexpr char kPiePruebas[] = "A: START  B: BACK  +: CLOSE";
 
 int Siguiente(int indice, int total, int direccion) { return (indice + total + direccion) % total; }
 
@@ -165,15 +175,19 @@ bool EnBase() {
 
 struct Clave {
   std::string nombre;
-  std::string defecto;  // compiled-in default (FlagEntry::default_value)
-  bool texto = false;   // string cvar: quoted in the TOML
+  std::string compilado;  // compiled-in default (FlagEntry::default_value): what the game uses when the key is not in the file
+  std::string defecto;    // what RESTORE DEFAULTS sets: the value in xmow_padrao.toml when it lists the key, else `compilado`
+  std::string fabrica;    // what FACTORY SETTINGS sets: the port's original value (kFabrica), else `compilado`
+  bool texto = false;     // string cvar: quoted in the TOML
 };
 
 struct Datos {
   std::filesystem::path config;                    // xmow.toml beside the NRO (XmowApp::OnConfigurePaths)
   std::vector<Clave> claves;                       // every cvar of both menus that exists in this build
-  std::map<std::string, std::string> pendientes;   // (R) changes not saved yet (dropped when the menu closes)
-  std::map<std::string, std::string> guardados;    // (R) values saved in this session (the cvar may not take them)
+  std::map<std::string, std::string> pendientes;   // * changes not written yet (written when the menu closes)
+  std::map<std::string, std::string> guardados;    // * values written in this session (the cvar may not take them)
+  bool sucio = false;                              // something changed since the last write: closing the menu saves
+  bool padrao = false;                             // xmow_padrao.toml was found beside xmow.toml at start
   rex::system::AchievementManager* conquistas = nullptr;  // the kernel's catalog / unlock state (null: no menu)
   rex::system::AchievementListenerHandle oyente = 0;      // its unlock toast listener
 };
@@ -190,7 +204,9 @@ const Clave* BuscarClave(std::string_view nombre) {
 }
 bool Existe(std::string_view nombre) { return BuscarClave(nombre) != nullptr; }
 
-// What the menu shows and SAVE writes: an unsaved (R) change, else a saved (R) value, else the cvar.
+bool PadraoCarregado() { return LosDatos().padrao; }
+
+// What the menu shows and the close writes: a pending * change, else a written * value, else the cvar.
 std::string Valor(const std::string& nombre) {
   const Datos& d = LosDatos();
   if (const auto p = d.pendientes.find(nombre); p != d.pendientes.end()) return p->second;
@@ -204,6 +220,7 @@ int Numero(const std::string& nombre) { return std::atoi(Valor(nombre).c_str());
 bool FijarVivo(const std::string& nombre, const std::string& valor) {
   const bool ok = rex::cvar::SetFlagByName(nombre, valor);
   if (ok) {
+    LosDatos().sucio = true;
     XMOW_LOG_CONTEXTO("[xmow menu] {}={} (report windows restart here)", nombre, valor);
     rex::x360::g_xmow_reinicio_informes.fetch_add(1, std::memory_order_relaxed);
 #if defined(__SWITCH__)
@@ -215,13 +232,19 @@ bool FijarVivo(const std::string& nombre, const std::string& valor) {
   return ok;
 }
 
-// (R) change: kept in the menu until SAVE.
+// "*" change: kept in the menu until it closes (then written to the file only).
 void FijarReinicio(const std::string& nombre, const std::string& valor) {
   LosDatos().pendientes[nombre] = valor;
-  XMOW_LOG_CONTEXTO("[xmow menu] {}={} (R: pending until saved, applies after a restart)", nombre, valor);
+  LosDatos().sucio = true;
+  XMOW_LOG_CONTEXTO("[xmow menu] {}={} (*: pending until the menu closes, applies after a restart)", nombre, valor);
 }
 
-// 0.1.34q: is this cvar an (R) row (restart only)? The language row of the quick menu is one too.
+// 0.1.39: a "*" row whose chosen value differs from the one the game is running with: "(NEXT START)".
+bool PendienteDeReinicio(const std::string& nombre) {
+  return !MismoValor(Valor(nombre), rex::cvar::GetFlagByName(nombre));
+}
+
+// 0.1.34q: is this cvar a "*" row (restart only)? The language row of the settings tab is one too.
 bool EsReinicio(const std::string& nombre) {
   if (nombre == "language") return true;
   for (const AdvancedCategory& c : kCategories) {
@@ -316,11 +339,13 @@ bool EscribirConfig() {
   }
   std::vector<bool> escrita(d.claves.size(), false);
   size_t tabla = lineas.size();  // first [table] header: the cvars are the keys before it
-  constexpr std::string_view kCabecera = "# ---- Port menu (written by the + - and L + R + Right menus) ----";
+  constexpr std::string_view kCabecera = "# ---- Port menu (written by the + - menu) ----";
+  // Files written before 0.1.39 carry the old header: it counts as the header (no second one is added).
+  constexpr std::string_view kCabeceraAntigua = "# ---- Port menu (written by the + - and L + R + Right menus) ----";
   bool hay_cabecera = false;
   for (size_t i = 0; i < lineas.size() && i < tabla; ++i) {
     const std::string t = Recortar(lineas[i]);
-    if (t == kCabecera) hay_cabecera = true;
+    if (t == kCabecera || t == kCabeceraAntigua) hay_cabecera = true;
     if (t.empty() || t[0] == '#') continue;
     if (t[0] == '[') {
       tabla = i;
@@ -331,7 +356,7 @@ bool EscribirConfig() {
     const std::string clave = Recortar(std::string_view(t).substr(0, igual));
     for (size_t j = 0; j < d.claves.size(); ++j) {
       if (d.claves[j].nombre == clave) {
-        lineas[i] = LineaToml(d.claves[j], NuncaGuardar(d.claves[j].nombre) ? d.claves[j].defecto
+        lineas[i] = LineaToml(d.claves[j], NuncaGuardar(d.claves[j].nombre) ? d.claves[j].compilado
                                                                               : Valor(d.claves[j].nombre));
         escrita[j] = true;
         break;
@@ -342,7 +367,8 @@ bool EscribirConfig() {
   for (size_t j = 0; j < d.claves.size(); ++j) {
     if (escrita[j] || NuncaGuardar(d.claves[j].nombre)) continue;
     const std::string valor = Valor(d.claves[j].nombre);
-    if (!MismoValor(valor, d.claves[j].defecto)) nuevas.push_back(LineaToml(d.claves[j], valor));
+    // Compared with the COMPILED default (what the game uses without the line), not with xmow_padrao.toml's value.
+    if (!MismoValor(valor, d.claves[j].compilado)) nuevas.push_back(LineaToml(d.claves[j], valor));
   }
   const size_t anadidas = nuevas.size();
   if (!nuevas.empty()) {
@@ -408,42 +434,93 @@ bool EscribirConfig() {
   return ok;
 }
 
-// SAVE of both menus: the pending (R) changes become saved ones (and go to the cvar when it still takes them), then
-// the config file.
+// Saving (0.1.39: when the menu closes): the pending "*" changes become written ones, then the config file.
 bool GuardarTodo() {
   Datos& d = LosDatos();
   for (auto& [nombre, valor] : d.pendientes) {
-    // 0.1.34q: (R) rows go to the file only: the running cvar is not touched (no cvar refuses a live change by itself,
+    // 0.1.34q: "*" rows go to the file only: the running cvar is not touched (no cvar refuses a live change by itself,
     // and applying one mid-session crashed the game with FOG VOLUMES). They apply after a restart, as the help says.
     d.guardados[nombre] = valor;
   }
   d.pendientes.clear();
-  return EscribirConfig();
+  const bool ok = EscribirConfig();
+  if (ok) d.sucio = false;
+  return ok;
 }
 
-// RESTORE DEFAULTS: every key of both menus to its compiled-in default, then saved.
-bool RestaurarTodo() {
+// 0.1.39: reads xmow_padrao.toml beside xmow.toml (once, at Instalar): `key = value` lines before the first [table]; a
+// key the menu knows becomes that key's RESTORE DEFAULTS value. Strings are quoted, "#" starts a comment. No file: the
+// compiled-in defaults stay (and a later change of the file needs no rebuild, only a restart of the game).
+void CargarPadrao() {
+  Datos& d = LosDatos();
+  d.padrao = false;
+  const std::filesystem::path ruta = d.config.parent_path() / "xmow_padrao.toml";
+  std::error_code ec;
+  if (!std::filesystem::exists(ruta, ec)) {
+    REXLOG_INFO("[xmow menu] no {}: RESTORE DEFAULTS uses the compiled-in defaults", ruta.string());
+    return;
+  }
+  std::ifstream entrada(ruta, std::ios::binary);
+  std::string linea;
+  size_t usadas = 0;
+  while (std::getline(entrada, linea)) {
+    const std::string t = Recortar(linea);
+    if (t.empty() || t[0] == '#') continue;
+    if (t[0] == '[') break;
+    const size_t igual = t.find('=');
+    if (igual == std::string::npos) continue;
+    const std::string nombre = Recortar(std::string_view(t).substr(0, igual));
+    std::string valor = Recortar(std::string_view(t).substr(igual + 1));
+    if (!valor.empty() && valor[0] == '"') {
+      std::string texto;
+      size_t i = 1;
+      for (; i < valor.size() && valor[i] != '"'; ++i) {
+        if (valor[i] == '\\' && i + 1 < valor.size()) ++i;
+        texto += valor[i];
+      }
+      valor = texto;
+    } else if (const size_t comentario = valor.find('#'); comentario != std::string::npos) {
+      valor = Recortar(std::string_view(valor).substr(0, comentario));
+    }
+    for (Clave& c : d.claves) {
+      if (c.nombre == nombre) {
+        c.defecto = valor;
+        ++usadas;
+        break;
+      }
+    }
+  }
+  d.padrao = true;
+  REXLOG_INFO("[xmow menu] {}: {} menu keys will use its values on RESTORE DEFAULTS", ruta.string(), usadas);
+}
+
+// RESTORE DEFAULTS (`fabrica` false): every key of the menu to the user's default (xmow_padrao.toml, else the compiled
+// one); FACTORY SETTINGS (`fabrica` true): to the port's original value. Then saved.
+bool RestaurarTodo(bool fabrica) {
   Datos& d = LosDatos();
   d.pendientes.clear();
   for (const Clave& c : d.claves) {
+    const std::string& valor = fabrica ? c.fabrica : c.defecto;
     if (EsReinicio(c.nombre)) {
-      // 0.1.34q: an (R) row: the default goes to the file only, the running cvar keeps its value until a restart.
-      d.guardados[c.nombre] = c.defecto;
-      XMOW_LOG_CONTEXTO("[xmow menu] restore {}={} (R: file only, applies after a restart)", c.nombre, c.defecto);
-    } else if (rex::cvar::SetFlagByName(c.nombre, c.defecto)) {
+      // 0.1.34q: a "*" row: the value goes to the file only, the running cvar keeps its value until a restart.
+      d.guardados[c.nombre] = valor;
+      XMOW_LOG_CONTEXTO("[xmow menu] restore {}={} (*: file only, applies after a restart)", c.nombre, valor);
+    } else if (rex::cvar::SetFlagByName(c.nombre, valor)) {
       d.guardados.erase(c.nombre);
-      XMOW_LOG_CONTEXTO("[xmow menu] restore {}={}", c.nombre, c.defecto);
+      XMOW_LOG_CONTEXTO("[xmow menu] restore {}={}", c.nombre, valor);
     } else {
-      d.guardados[c.nombre] = c.defecto;  // init-only: the default goes to the file, applies after a restart
-      XMOW_LOG_CONTEXTO("[xmow menu] restore {}={} (R: applies after a restart)", c.nombre, c.defecto);
+      d.guardados[c.nombre] = valor;  // init-only: the value goes to the file, applies after a restart
+      XMOW_LOG_CONTEXTO("[xmow menu] restore {}={} (*: applies after a restart)", c.nombre, valor);
     }
   }
-  XMOW_LOG_CONTEXTO("[xmow menu] restore defaults: {} cvars reset", d.claves.size());
-  return EscribirConfig();
+  XMOW_LOG_CONTEXTO("[xmow menu] restore {}: {} cvars reset", fabrica ? "factory settings" : "defaults", d.claves.size());
+  const bool ok = EscribirConfig();
+  if (ok) d.sucio = false;
+  return ok;
 }
 
 // =====================================================================================================================
-// Quick menu (+ and -)
+// Settings tab (the first tab; the + - menu opens on it)
 // =====================================================================================================================
 
 // Output heights (window_switch.cpp accepts the same lists). 612 / 480 / 360 match the internal resolutions.
@@ -470,119 +547,202 @@ std::vector<uint32_t> LeerNumeros(std::string_view lista) {
   return salida;
 }
 
+// 0.1.38: one table option as a menu row, shared by MAIN's generic rows (kOpcion) and the options tabs.
+// -1 when the value is not in the option's list (the menu then shows it raw).
+int IndiceEleccion(const AdvancedOption& o, std::string_view valor) {
+  for (size_t i = 0; i < o.choices.size(); ++i) {
+    if (MismoValor(o.choices[i].value, valor)) return int(i);
+  }
+  return -1;
+}
+
+// "LABEL*: VALUE (NEXT START) (OFF: PLAY MODE)" without the cursor. "*" = restart row (as Lost Planet 3's menu);
+// "(NEXT START)" while the chosen value differs from the one the game is running with.
+std::string LineaOpcion(const AdvancedOption& o) {
+  const std::string valor = Valor(o.cvar);
+  const int elegido = IndiceEleccion(o, valor);
+  std::string linea = fmt::format("{}{}: {}", o.label, o.restart ? "*" : "", elegido < 0 ? std::string_view(valor) : o.choices[size_t(elegido)].label);
+  if (o.restart && PendienteDeReinicio(o.cvar)) linea += " (NEXT START)";
+  if (InactivaEnModoJogo(o.cvar)) linea += " (OFF: PLAY MODE)";
+  return linea;
+}
+
+std::string AyudaOpcion(const AdvancedOption& o) { return std::string(o.help) + (o.restart ? kSufijoReinicio : ""); }
+
+// Left / A = the previous / next value of the list; "*" rows keep it pending until the menu closes, the others set the cvar now.
+// `aviso` gets the "no effect in play mode" notice.
+void CambiarOpcion(const AdvancedOption& o, int direccion, std::string& aviso) {
+  const int actual = IndiceEleccion(o, Valor(o.cvar));
+  const int siguiente = actual < 0 ? 0 : Siguiente(actual, int(o.choices.size()), direccion);
+  const std::string valor(o.choices[size_t(siguiente)].value);
+  if (o.restart) {
+    FijarReinicio(o.cvar, valor);
+  } else {
+    FijarVivo(o.cvar, valor);
+    if (InactivaEnModoJogo(o.cvar)) aviso = "NO EFFECT IN PLAY MODE: SET LOGS AND DIAGNOSTICS > PLAY MODE TO NO.";
+  }
+}
+
+// 0.1.39: the SETTINGS tab (first tab, Lost Planet 3's order). The tab bar and the marquee are drawn by MenuUnico.
 class MenuRapido {
  public:
   // Once, at Instalar: the rows whose cvar exists in this build.
   void Preparar() {
     filas_.clear();
-    if (Existe("xmow_escala_interna")) filas_.push_back(kInterna);
-    if (Existe("xmow_sombras")) filas_.push_back(kSombras);
-    if (Existe("xmow_resolucao_saida")) filas_.push_back(kSalida);
-    if (Existe("xmow_ampliador")) filas_.push_back(kAmpliador);  // 0.1.34r
-    if (Existe("xmow_nitidez")) filas_.push_back(kNitidez);      // 0.1.34r
-    if (Existe("xmow_gpu_boost")) filas_.push_back(kBoost);
-    if (Existe("xmow_cpu_mhz")) filas_.push_back(kCpuReloj);  // 0.1.35
-    if (Existe("xmow_gpu_boost_teto")) filas_.push_back(kGpuTetoFila);  // 0.1.35e
-    if (Existe("xmow_distancia_corte")) filas_.push_back(kDistancia);  // 0.1.28
-    if (Existe("xmow_corte_pequenos")) filas_.push_back(kPequenos);    // 0.1.29 (MESH DETAIL: advanced menu only)
-    if (Existe("xmow_iluminacao")) filas_.push_back(kLuzes);           // 0.1.28
-    if (Existe("xmow_niebla_altura")) filas_.push_back(kNiebla);
-    if (Existe("switch_contador_fps")) filas_.push_back(kFps);
-    if (Existe("switch_aviso_shaders")) filas_.push_back(kAvisoShaders);  // 0.1.34m
-    if (Existe("audio_mute")) filas_.push_back(kSilencio);
-    if (Existe("language")) filas_.push_back(kIdioma);  // 0.1.34f
-    filas_.push_back(kGuardar);
-    filas_.push_back(kRestaurar);
+    // 0.1.39: LP3's Settings order. Language, frame cap, resolutions (per mode: internal then output; the single dynamic
+    // switch right after the handheld pair), rumble / layout / mute, graphics, overlays, boosts, then the restore rows.
+    if (Existe("language")) filas_.push_back({kIdioma, nullptr});
+    Opcion("xmow_vblank_hz");
+    if (Existe("xmow_escala_interna")) filas_.push_back({kInternaPortatil, nullptr});
+    if (Existe("xmow_portatil_resolucao_saida")) filas_.push_back({kSalidaPortatil, nullptr});
+    Opcion("xmow_resolucao_dinamica");  // one switch for both modes: shown once, after the handheld pair
+    if (Existe("xmow_dock_escala_interna")) filas_.push_back({kInternaBase, nullptr});
+    if (Existe("xmow_resolucao_saida")) filas_.push_back({kSalidaBase, nullptr});
+    Opcion("input_vibracion");    // moved from CONTROLS
+    Opcion("input_xbox_layout");  // moved from CONTROLS
+    if (Existe("audio_mute")) filas_.push_back({kSilencio, nullptr});
+    if (Existe("xmow_ampliador")) filas_.push_back({kAmpliador, nullptr});
+    if (Existe("xmow_nitidez")) filas_.push_back({kNitidez, nullptr});
+    Opcion("xmow_sombras");
+    Opcion("xmow_detalle");        // moved from GRAPHICS
+    Opcion("xmow_detalhe_malha");  // moved from GRAPHICS
+    Opcion("xmow_distancia_corte");
+    Opcion("xmow_corte_pequenos");
+    Opcion("xmow_iluminacao");
+    if (Existe("xmow_niebla_altura")) filas_.push_back({kNiebla, nullptr});
+    if (Existe("switch_contador_fps")) filas_.push_back({kFps, nullptr});
+    if (Existe("switch_aviso_shaders")) filas_.push_back({kAvisoShaders, nullptr});
+    if (Existe("xmow_gpu_boost")) filas_.push_back({kBoost, nullptr});
+    Opcion("xmow_gpu_boost_ram1600");
+    if (Existe("xmow_cpu_mhz")) filas_.push_back({kCpuReloj, nullptr});
+    if (Existe("xmow_gpu_boost_teto")) filas_.push_back({kGpuTetoFila, nullptr});
+    filas_.push_back({kRestaurar, nullptr});
+    filas_.push_back({kFabrica, nullptr});
   }
 
+  // Each time the tab is entered: no restore confirmation pending, the row it had.
   void Abrir() {
-    confirmar_ = false;
+    confirmar_ = -1;
     aviso_.clear();
     fila_ = std::clamp(fila_, 0, Total() - 1);
-    Mostrar();
   }
 
-  // `pulsados` = buttons newly pressed at this poll. Returns false when the menu must close (after SAVE AND CLOSE).
+  int Seleccion() const { return fila_; }
+  int Total() const { return int(filas_.size()); }
+
+  // The selected row is a restart row ("*"): the footer says so.
+  bool FilaReinicio() const {
+    const Item& item = ItemActual();
+    return item.tipo == kIdioma || (item.tipo == kOpcion && item.opcion->restart);
+  }
+
+  // `pulsados` = buttons newly pressed at this poll. Always true (there is no close row any more: + closes and saves).
   bool Pulsar(uint64_t pulsados) {
-    const bool confirmado = confirmar_ && Actual() == kRestaurar && pulsados == kBotonA;  // exactly A, nothing else
-    confirmar_ = false;  // any press cancels a pending confirmation
+    const bool confirmado = confirmar_ == int(Actual()) && pulsados == kBotonA;  // exactly A, nothing else
+    confirmar_ = -1;  // any press cancels a pending confirmation
     aviso_.clear();
     if (pulsados & kArriba) fila_ = Siguiente(fila_, Total(), -1);
     if (pulsados & kAbajo) fila_ = Siguiente(fila_, Total(), 1);
     if (pulsados & (kBotonA | kIzquierda | kDerecha)) {
-      if (Actual() == kGuardar) {
-        if (pulsados & kBotonA) {
-          if (Guardar()) return false;
-          aviso_ = kAvisoFallo;
-        }
-      } else if (Actual() == kRestaurar) {
+      if (Actual() == kRestaurar || Actual() == kFabrica) {
         if (pulsados & kBotonA) {
           if (confirmado) {
-            const bool ok = RestaurarTodo();
-            XMOW_LOG_CONTEXTO("[xmow menu] defaults restored{}", ok ? "" : " - SAVE FAILED");
-            aviso_ = ok ? "FACTORY VALUES RESTORED AND SAVED. (R) OPTIONS APPLY AFTER A RESTART." : kAvisoFallo;
+            const bool fabrica = Actual() == kFabrica;
+            const bool ok = RestaurarTodo(fabrica);
+            XMOW_LOG_CONTEXTO("[xmow menu] {} restored{}", fabrica ? "factory settings" : "defaults",
+                              ok ? "" : " - SAVE FAILED");
+            aviso_ = ok ? (fabrica ? "FACTORY SETTINGS RESTORED AND SAVED. * ROWS APPLY AFTER A RESTART."
+                                   : "DEFAULTS RESTORED AND SAVED. * ROWS APPLY AFTER A RESTART.")
+                        : kAvisoFallo;
           } else {
-            confirmar_ = true;
+            confirmar_ = int(Actual());
           }
         }
       } else {
         Cambiar(pulsados & kIzquierda ? -1 : 1);
       }
     }
-    Mostrar();
     return true;
   }
 
  private:
-  enum Fila { kInterna, kSombras, kSalida, kAmpliador, kNitidez, kBoost, kCpuReloj, kGpuTetoFila, kDistancia, kPequenos, kLuzes, kNiebla, kFps, kAvisoShaders, kSilencio, kIdioma, kGuardar, kRestaurar };
+  // kOpcion = a generic row that edits one AdvancedOption of kMainOptions (label, help, choices, restart from the table).
+  enum Fila {
+    kInternaPortatil, kSalidaPortatil, kInternaBase, kSalidaBase, kAmpliador, kNitidez, kBoost, kCpuReloj, kGpuTetoFila,
+    kNiebla, kFps, kAvisoShaders, kSilencio, kIdioma, kOpcion, kRestaurar, kFabrica
+  };
+  struct Item {
+    Fila tipo;
+    const AdvancedOption* opcion;  // kOpcion only
+  };
 
-  int Total() const { return int(filas_.size()); }
-  Fila Actual() const { return filas_[size_t(fila_)]; }
+  // Adds the generic row of a kMainOptions entry when its cvar exists in this build.
+  void Opcion(const char* cvar) {
+    if (!Existe(cvar)) return;
+    for (const AdvancedOption& o : kMainOptions) {
+      if (std::string_view(o.cvar) == cvar) {
+        filas_.push_back({kOpcion, &o});
+        return;
+      }
+    }
+  }
 
-  static std::span<const int> Salidas() {
-    return EnBase() ? std::span<const int>(kSalidasBase) : std::span<const int>(kSalidasPortatil);
+  const Item& ItemActual() const { return filas_[size_t(fila_)]; }
+  Fila Actual() const { return ItemActual().tipo; }
+
+  // 0.1.39: both modes have their own rows. `base` = docked. EnBase() (the SDK's single docked check) only says which
+  // mode the console is in now.
+  static std::span<const int> Salidas(bool base) {
+    return base ? std::span<const int>(kSalidasBase) : std::span<const int>(kSalidasPortatil);
   }
-  // 0.1.34r: the dock profile: while docked the INTERNAL and OUTPUT rows edit the dock cvars (shown with a "DOCK "
-  // prefix), otherwise the handheld ones. EnBase() is the one docked check (the SDK's). Both pairs are saved to xmow.toml
-  // independently (GuardarTodo writes every key of kQuickCvars), so the dock values persist across boots.
-  static const char* CvarInterna() { return EnBase() ? "xmow_dock_escala_interna" : "xmow_escala_interna"; }
-  static const char* CvarSalida() { return EnBase() ? "xmow_resolucao_saida" : "xmow_portatil_resolucao_saida"; }
-  static const char* PrefijoDock() { return EnBase() ? "DOCK " : ""; }
-  // Added to the help of the INTERNAL and OUTPUT rows.
-  static const char* AyudaPerfilDock() {
-    return EnBase() ? " DOCKED, THIS ROW EDITS THE DOCK PROFILE: IT IS USED AUTOMATICALLY WHEN THE CONSOLE IS DOCKED. "
-                      "HANDHELD KEEPS ITS OWN VALUE."
-                    : " HANDHELD, THIS ROW EDITS THE HANDHELD PROFILE. A SEPARATE DOCK PROFILE IS USED AUTOMATICALLY "
-                      "WHEN THE CONSOLE IS DOCKED.";
+  static const char* CvarSalida(bool base) { return base ? "xmow_resolucao_saida" : "xmow_portatil_resolucao_saida"; }
+  // Added to the help of the resolution rows.
+  static const char* AyudaModo(bool base) {
+    if (EnBase() == base) return " THE CONSOLE IS IN THIS MODE NOW.";
+    return base ? " USED AUTOMATICALLY WHEN THE CONSOLE IS DOCKED." : " USED AUTOMATICALLY WHEN THE CONSOLE IS HANDHELD.";
   }
-  // The output height in use: a value that is not valid for the current mode is the mode's native size (as the SDK does:
+  // The output height in use: a value that is not valid for the mode is the mode's native size (as the SDK does:
   // 1080 docked, 720 handheld).
-  static int AlturaSalida() {
-    const auto lista = Salidas();
-    const int valor = Numero(CvarSalida());
-    return std::ranges::find(lista, valor) == lista.end() ? (EnBase() ? kNativaBase : kNativaPortatil) : valor;
+  static int AlturaSalida(bool base) {
+    const auto lista = Salidas(base);
+    const int valor = Numero(CvarSalida(base));
+    return std::ranges::find(lista, valor) == lista.end() ? (base ? kNativaBase : kNativaPortatil) : valor;
   }
-  // The experimental size of the current mode (docked 1440, handheld 1080).
-  static bool SalidaExperimental(int altura) { return altura == (EnBase() ? 1440 : 1080); }
-  static bool SalidaRecusada() {
+  // The experimental size of a mode (docked 1440, handheld 1080).
+  static bool SalidaExperimental(bool base, int altura) { return altura == (base ? 1440 : 1080); }
+  static bool SalidaRecusada(bool base) {
 #if defined(__SWITCH__)
-    return (EnBase() ? rex::ui::g_saida_1440_recusada : rex::ui::g_saida_1080_recusada).load(std::memory_order_relaxed);
+    return (base ? rex::ui::g_saida_1440_recusada : rex::ui::g_saida_1080_recusada).load(std::memory_order_relaxed);
 #else
+    (void)base;
     return false;
 #endif
   }
   // The row's value text: the size, plus "(EXPERIMENTAL)" for the experimental one, or "(REFUSED, 1080)" / "(REFUSED, 720)"
   // once the system refused it (the SDK is then at the native size).
-  static std::string EtiquetaSalida(int altura) {
+  static std::string EtiquetaSalida(bool base, int altura) {
     std::string texto = Resolucion(altura);
-    if (SalidaExperimental(altura)) {
-      texto += SalidaRecusada() ? (EnBase() ? " (REFUSED, 1080)" : " (REFUSED, 720)") : " (EXPERIMENTAL)";
+    if (SalidaExperimental(base, altura)) {
+      texto += SalidaRecusada(base) ? (base ? " (REFUSED, 1080)" : " (REFUSED, 720)") : " (EXPERIMENTAL)";
     }
     return texto;
   }
   // 16:9 with the width rounded up to even, as window_switch.cpp sizes the swapchain (480 -> 854X480).
   static std::string Resolucion(int altura) { return fmt::format("{}X{}", (altura * 16 / 9 + 1) / 2 * 2, altura); }
-  static const char* SiNo(bool v) { return v ? "YES" : "NO"; }
+  static const char* SiNo(bool v) { return v ? "ON" : "OFF"; }
+  // "LABEL: VALUE" for the rows drawn here. 44 columns with the "> " cursor: " RES" is dropped from the label when the
+  // line would not fit (HANDHELD OUTPUT RES -> HANDHELD OUTPUT with "(EXPERIMENTAL)").
+  static std::string Etiq(std::string rotulo, const std::string& valor) {
+    std::string linea = rotulo + ": " + valor;
+    if (linea.size() + 2 > kColumnas) {
+      const size_t p = rotulo.rfind(" RES");
+      if (p != std::string::npos) {
+        rotulo.erase(p, 4);
+        linea = rotulo + ": " + valor;
+      }
+    }
+    return linea;
+  }
   // The label of a cvar's value in a choice list (the raw value when it is not in the list).
   static std::string Eleccion(std::span<const SettingChoice> lista, const char* cvar) {
     const std::string valor = Valor(cvar);
@@ -653,22 +813,19 @@ class MenuRapido {
     return NieblaEnListaOmitir() ? "NO (SKIPPED SHADERS)" : Eleccion(kHeightFog, "xmow_niebla_altura");
   }
 
-  std::string Linea(Fila fila) const {
-    switch (fila) {
+  std::string Linea(const Item& item) const {
+    switch (item.tipo) {
+      case kOpcion: return LineaOpcion(*item.opcion);
       // xmow_escala_interna is live (xmow_resolucao_interna.cpp applies it at the next game frame); xmow_sombras is latched at start (0.1.22).
-      // 0.1.34r: docked, these two rows are the dock profile ("DOCK " prefix; xmow_dock_*), handheld the handheld one.
-      case kInterna:
-        // 0.1.35: handheld with AUTO on: "AUTO (NOW 960X540)", the tier the GPU clock picked (the manual value until the
-        // first clock read).
-        if (!EnBase() && Cierto("xmow_escala_auto")) return "INTERNAL RESOLUTION: AUTO (NOW " + EtiquetaAutoAhora() + ")";
-        return std::string(PrefijoDock()) + "INTERNAL RESOLUTION: " + Eleccion(kInternalScale, CvarInterna());
-      case kSombras: return "SHADOWS: " + Eleccion(kShadows, "xmow_sombras");
-      case kSalida: {
-        // 44 columns with the "> " cursor: "RESOLUTION" becomes "RES" when the text with "(EXPERIMENTAL)" would not fit.
-        const std::string valor = EtiquetaSalida(AlturaSalida());
-        const std::string completo = std::string(PrefijoDock()) + "OUTPUT RESOLUTION: " + valor;
-        return completo.size() + 2 <= kColumnas ? completo : std::string(PrefijoDock()) + "OUTPUT RES: " + valor;
-      }
+      case kInternaPortatil:
+        // 0.1.35: with AUTO on: "AUTO (NOW 960X540)", the tier the GPU clock picked (the manual value until the first clock read).
+        if (Existe("xmow_escala_auto") && Cierto("xmow_escala_auto")) {
+          return Etiq("HANDHELD INTERNAL RES", "AUTO (NOW " + EtiquetaAutoAhora() + ")");
+        }
+        return Etiq("HANDHELD INTERNAL RES", Eleccion(kInternalScale, "xmow_escala_interna"));
+      case kInternaBase: return Etiq("DOCKED INTERNAL RES", Eleccion(kInternalScale, "xmow_dock_escala_interna"));
+      case kSalidaPortatil: return Etiq("HANDHELD OUTPUT RES", EtiquetaSalida(false, AlturaSalida(false)));
+      case kSalidaBase: return Etiq("DOCKED OUTPUT RES", EtiquetaSalida(true, AlturaSalida(true)));
       case kAmpliador: return "UPSCALER: " + Eleccion(kUpscaler, "xmow_ampliador");
       case kNitidez: return "SHARPNESS: " + Eleccion(kSharpness, "xmow_nitidez");
       case kBoost:
@@ -685,95 +842,99 @@ class MenuRapido {
         if (valor != "0" && GpuPausado()) return "GPU BOOST: " + valor + " (PAUSED: ANOTHER TOOL)";
         return "GPU BOOST: " + Eleccion(kGpuTeto, "xmow_gpu_boost_teto") + (valor != "0" && GpuActivo() ? " (ACTIVE)" : "");
       }
-      case kDistancia: return "VIEW DISTANCE: " + Eleccion(kViewDistance, "xmow_distancia_corte");
-      case kPequenos: return "SMALL OBJECTS: " + Eleccion(kSmallObjects, "xmow_corte_pequenos");
-      case kLuzes: return "LIGHTING: " + Eleccion(kLighting, "xmow_iluminacao");
       case kNiebla: return "HEIGHT FOG: " + EstadoNiebla();
       case kFps: return std::string("FPS COUNTER: ") + SiNo(Cierto("switch_contador_fps"));
-      case kAvisoShaders: return std::string("SHADER NOTICE: ") + SiNo(Cierto("switch_aviso_shaders"));
+      case kAvisoShaders: return std::string("SHADER COMPILE NOTICE: ") + SiNo(Cierto("switch_aviso_shaders"));
       case kSilencio: return std::string("MUTE AUDIO: ") + SiNo(Cierto("audio_mute"));
-      case kIdioma: return "LANGUAGE: " + Eleccion(kLanguage, "language");
-      case kGuardar: return "SAVE AND CLOSE";
-      case kRestaurar: return confirmar_ ? "PRESS A AGAIN TO CONFIRM" : "RESTORE DEFAULTS";
+      case kIdioma:
+        // "*" = restart row; NEXT START while the chosen value differs from the running one.
+        return "LANGUAGE*: " + Eleccion(kLanguage, "language") + (PendienteDeReinicio("language") ? " (NEXT START)" : "");
+      case kRestaurar: return confirmar_ == int(kRestaurar) ? "PRESS A AGAIN TO CONFIRM" : "RESTORE DEFAULTS";
+      case kFabrica: return confirmar_ == int(kFabrica) ? "PRESS A AGAIN TO CONFIRM" : "FACTORY SETTINGS";
     }
     return {};
   }
 
-  // Marquee text of the selected row (adapted from the shared menu template).
+ public:
+
+  // Marquee text of the selected row (adapted from modelo-menu-port/textos-ajuda.md).
   std::string Ayuda() const {
     if (!aviso_.empty()) return aviso_;
     switch (Actual()) {
-      case kInterna:
+      case kOpcion: return AyudaOpcion(*ItemActual().opcion);
+      case kInternaPortatil:
+      case kInternaBase: {
+        const bool base = Actual() == kInternaBase;
         return std::string("SIZE THE GAME DRAWS THE 3D VIEW AT, THEN THE GAME STRETCHES IT TO 1280X720. HUD AND TEXT STAY "
-                           "AT 720. LOWER IS FASTER AND SOFTER. APPLIES AT ONCE, SAVE AND CLOSE KEEPS IT.") +
-               AyudaPerfilDock() +
-               std::string(!EnBase() && Existe("xmow_escala_auto")
+                           "AT 720. LOWER IS FASTER AND SOFTER. APPLIES AT ONCE.") +
+               AyudaModo(base) +
+               std::string(!base && Existe("xmow_escala_auto")
                                ? " THE LAST VALUE, AUTO, PICKS 960X540 OR 1280X720 BY THE GPU CLOCK (600 MHZ OR MORE = 720)."
                                : "");
-      case kSombras:
-        return "ALL = THE GAME'S SHADOWS. REDUCED = HALF SHADOW RESOLUTION AND SIMPLER FILTERING. OFF = NO DYNAMIC "
-               "SHADOWS, FASTEST. APPLIES AT THE NEXT START, SAVE AND CLOSE KEEPS IT.";
-      case kSalida: {
+      }
+      case kSalidaPortatil:
+      case kSalidaBase: {
+        const bool base = Actual() == kSalidaBase;
         std::string ayuda =
-            EnBase() ? "SIZE OF THE IMAGE SENT TO THE SCREEN, SEPARATE FROM INTERNAL. IF IT IS BIGGER THAN "
-                       "INTERNAL IT IS STRETCHED. DOCKED 1080P LOOKS BEST. HANDHELD HAS ITS OWN LIST."
-                     : "SIZE OF THE IMAGE SENT TO THE SCREEN, SEPARATE FROM INTERNAL. IF IT IS BIGGER THAN "
-                       "INTERNAL IT IS STRETCHED. HANDHELD 720P IS NATIVE. DOCKED HAS ITS OWN LIST.";
-        if (SalidaExperimental(AlturaSalida())) {
-          ayuda += EnBase() ? " 2560X1440: THE SWITCH SENDS AT MOST 1080P TO THE TV: THE SYSTEM SCALES IT DOWN "
-                              "(SUPERSAMPLING). FALLS BACK TO 1080 IF REFUSED."
-                            : " 1920X1080: THE SCREEN IS 720P: THE SYSTEM SCALES IT DOWN. FALLS BACK TO 720 IF REFUSED.";
+            base ? "SIZE OF THE IMAGE SENT TO THE SCREEN, SEPARATE FROM INTERNAL. IF IT IS BIGGER THAN "
+                   "INTERNAL IT IS STRETCHED. DOCKED 1080P LOOKS BEST."
+                 : "SIZE OF THE IMAGE SENT TO THE SCREEN, SEPARATE FROM INTERNAL. IF IT IS BIGGER THAN "
+                   "INTERNAL IT IS STRETCHED. HANDHELD 720P IS NATIVE.";
+        if (SalidaExperimental(base, AlturaSalida(base))) {
+          ayuda += base ? " 2560X1440: THE SWITCH SENDS AT MOST 1080P TO THE TV: THE SYSTEM SCALES IT DOWN "
+                          "(SUPERSAMPLING). FALLS BACK TO 1080 IF REFUSED."
+                        : " 1920X1080: THE SCREEN IS 720P: THE SYSTEM SCALES IT DOWN. FALLS BACK TO 720 IF REFUSED.";
         }
-        return ayuda + AyudaPerfilDock();
+        return ayuda + AyudaModo(base);
       }
       case kAmpliador:
         return "OFF: NO EXTRA WORK. LINEAR: SMOOTH RESIZE. CAS: SHARPENS (ALSO AT THE SAME SIZE). FSR1: EDGE-AWARE UPSCALE "
-               "TO 1080P/1440P. TURN OFF IF FPS DROPS. APPLIES AT ONCE, SAVE AND CLOSE KEEPS IT.";
+               "TO 1080P/1440P. TURN OFF IF FPS DROPS. APPLIES AT ONCE.";
       case kNitidez:
         return "HOW STRONG THE CAS SHARPENING IS (UPSCALER CAS, OR FSR1 WHEN IT FALLS BACK TO CAS). 0 = A PLAIN SMOOTH "
-               "RESIZE. APPLIES AT ONCE, SAVE AND CLOSE KEEPS IT.";
+               "RESIZE. APPLIES AT ONCE.";
       case kBoost:
         return "HANDHELD ONLY. ASKS THE SYSTEM FOR ITS OFFICIAL 460 MHZ GPU MODE. DOES NOTHING DOCKED. NO OVERCLOCK. "
-               "OFF BY DEFAULT.";
+               "ON BY DEFAULT. APPLIES AT ONCE.";
       case kCpuReloj: return std::string(kAyudaCpuMhz);
       case kGpuTetoFila: return std::string(kAyudaGpuTeto);
-      case kDistancia: return std::string(kAyudaViewDistance);
-      case kPequenos: return std::string(kAyudaSmallObjects);
-      case kLuzes: return std::string(kAyudaLighting);
       case kNiebla:
         return "THE GAME'S HEIGHT FOG, A FULL SCREEN PASS. AUTO DRAWS IT EVERYWHERE, THE MAIN MENU TOO (ITS BLUE "
                "WATER LOOK). YES = ALWAYS. NO = OFF IN GAMEPLAY ONLY, A LITTLE FASTER; THE TITLE AND MENUS KEEP IT. "
-               "APPLIES AT ONCE, SAVE AND CLOSE KEEPS IT.";
+               "APPLIES AT ONCE.";
       case kFps:
         return "SHOWS THE FPS AND THE WORST FRAME GAP AT THE TOP LEFT. HANDY TO TEST SETTINGS, TURN OFF TO PLAY.";
       case kAvisoShaders:
         return "WHILE THE GAME COMPILES NEW SHADERS (THE CAUSE OF A SHORT STUTTER) THE TOP LEFT SAYS SO. PRESS START TO "
                "PAUSE AND WAIT: PAUSED, THE COMPILE ENDS FASTER, AND IT SAYS DONE WHEN YOU CAN RESUME. WORKS WITH THE FPS "
-               "COUNTER OFF. YES BY DEFAULT.";
+               "COUNTER OFF. ON BY DEFAULT.";
       case kSilencio: return "TURNS ALL SOUND OFF.";
       case kIdioma: return std::string(kAyudaLanguage);
-      case kGuardar:
-        return "STORES THESE OPTIONS IN THE CONFIG FILE, THEN CLOSES.";
       case kRestaurar:
-        return confirmar_ ? "PRESS A AGAIN TO CONFIRM. ANY OTHER KEY CANCELS."
-                          : "RESETS EVERY OPTION OF BOTH MENUS TO FACTORY VALUES, THEN SAVES. NEEDS A SECOND PRESS OF A.";
+        return confirmar_ == int(kRestaurar)
+                   ? "PRESS A AGAIN TO CONFIRM. ANY OTHER KEY CANCELS."
+                   : std::string("RESETS EVERY SETTING OF THE MENU TO YOUR DEFAULTS, THEN SAVES: ") +
+                         (PadraoCarregado() ? "THE VALUES OF XMOW PADRAO.TOML BESIDE THE NRO."
+                                            : "THE BUILT-IN ONES (NO XMOW PADRAO.TOML BESIDE THE NRO).") +
+                         " NEEDS A SECOND PRESS OF A.";
+      case kFabrica:
+        return confirmar_ == int(kFabrica)
+                   ? "PRESS A AGAIN TO CONFIRM. ANY OTHER KEY CANCELS."
+                   : "RESETS EVERY SETTING OF THE MENU TO THE PORT'S ORIGINAL FACTORY VALUES (NOT YOUR DEFAULTS), THEN "
+                     "SAVES. NEEDS A SECOND PRESS OF A.";
     }
     return {};
   }
 
-  // Box: title with row/total, the visible window of rows ("> " marks the selected one), footer; then the marquee.
-  void Mostrar() const {
+  // 0.1.38: the visible window of rows ("> " marks the selected one); the title and footer are MenuUnico's.
+  void Cuerpo(std::vector<std::string>& lineas) const {
     const int inicio = InicioVentana(fila_, Total(), kVisibles);
-    std::vector<std::string> lineas;
-    lineas.push_back(fmt::format("WOLVERINE / PORT MENU  {}/{}", fila_ + 1, Total()));
     for (int i = inicio; i < std::min(inicio + kVisibles, Total()); ++i) {
       lineas.push_back(TextoMenu((i == fila_ ? "> " : "  ") + Linea(filas_[size_t(i)])));
     }
-    lineas.emplace_back("ARROWS: ADJUST / A: CHANGE / B: CLOSE");
-    rex::ui::FijarSuperposicion(std::move(lineas));
-    rex::ui::FijarLetreiro(Ayuda());
   }
 
+ private:
   template <typename Lista>
   static int Ciclo(const Lista& valores, int valor, int direccion) {
     const auto actual = std::ranges::find(valores, valor);
@@ -785,10 +946,11 @@ class MenuRapido {
   void Cambiar(int direccion) {
     auto alternar = [](const char* nombre) { FijarVivo(nombre, Cierto(nombre) ? "false" : "true"); };
     switch (Actual()) {
-      // Live: the game picks the new value up at its next frame; SAVE AND CLOSE writes it to xmow.toml.
-      case kInterna:
-        if (!EnBase() && Existe("xmow_escala_auto")) {
-          // 0.1.35: handheld: the fixed values, then AUTO after the last. A fixed value turns AUTO off.
+      case kOpcion: CambiarOpcion(*ItemActual().opcion, direccion, aviso_); break;
+      // Live: the game picks the new value up at its next frame; closing the menu writes it to xmow.toml.
+      case kInternaPortatil:
+        if (Existe("xmow_escala_auto")) {
+          // 0.1.35: the fixed values, then AUTO after the last. A fixed value turns AUTO off.
           const bool automatico = Cierto("xmow_escala_auto");
           const int n = int(std::size(kInternalScale));
           int indice = automatico ? n : -1;
@@ -807,24 +969,22 @@ class MenuRapido {
           }
           break;
         }
-        FijarVivo(CvarInterna(), SiguienteEleccion(kInternalScale, CvarInterna(), direccion));  // 0.1.34r: dock or handheld
+        FijarVivo("xmow_escala_interna", SiguienteEleccion(kInternalScale, "xmow_escala_interna", direccion));
         break;
-      case kSombras: FijarVivo("xmow_sombras", SiguienteEleccion(kShadows, "xmow_sombras", direccion)); break;
-      case kSalida:
-        FijarVivo(CvarSalida(), std::to_string(Ciclo(Salidas(), AlturaSalida(), direccion)));  // 0.1.34r: dock or handheld
+      case kInternaBase:
+        FijarVivo("xmow_dock_escala_interna", SiguienteEleccion(kInternalScale, "xmow_dock_escala_interna", direccion));
+        break;
+      case kSalidaPortatil:
+        FijarVivo(CvarSalida(false), std::to_string(Ciclo(Salidas(false), AlturaSalida(false), direccion)));
+        break;
+      case kSalidaBase:
+        FijarVivo(CvarSalida(true), std::to_string(Ciclo(Salidas(true), AlturaSalida(true), direccion)));
         break;
       case kAmpliador: FijarVivo("xmow_ampliador", SiguienteEleccion(kUpscaler, "xmow_ampliador", direccion)); break;
       case kNitidez: FijarVivo("xmow_nitidez", SiguienteEleccion(kSharpness, "xmow_nitidez", direccion)); break;
       case kBoost: alternar("xmow_gpu_boost"); break;
       case kCpuReloj: FijarVivo("xmow_cpu_mhz", SiguienteEleccion(kCpuMhz, "xmow_cpu_mhz", direccion)); break;  // 0.1.35
       case kGpuTetoFila: FijarVivo("xmow_gpu_boost_teto", SiguienteEleccion(kGpuTeto, "xmow_gpu_boost_teto", direccion)); break;  // 0.1.35e
-      case kDistancia:
-        FijarVivo("xmow_distancia_corte", SiguienteEleccion(kViewDistance, "xmow_distancia_corte", direccion));
-        break;
-      case kPequenos:
-        FijarVivo("xmow_corte_pequenos", SiguienteEleccion(kSmallObjects, "xmow_corte_pequenos", direccion));
-        break;
-      case kLuzes: FijarVivo("xmow_iluminacao", SiguienteEleccion(kLighting, "xmow_iluminacao", direccion)); break;
       case kNiebla: {
         // AUTO / YES / NO in xmow_niebla_altura (gow2_gpu.cpp reads it at each fog draw: live). A 2639 left in
         // xmow_omitir_ps (0.1.18's HEIGHT FOG: NO) is taken out first, the other numbers in the list stay; that
@@ -845,259 +1005,20 @@ class MenuRapido {
       case kFps: alternar("switch_contador_fps"); break;
       case kAvisoShaders: alternar("switch_aviso_shaders"); break;
       case kSilencio: alternar("audio_mute"); break;
-      // 0.1.34f: read once at start (the game asks for its language at boot): kept until SAVE, applies after a restart.
+      // 0.1.34f: read once at start (the game asks for its language at boot): kept until the menu closes, applies after a restart.
       case kIdioma: FijarReinicio("language", SiguienteEleccion(kLanguage, "language", direccion)); break;
       default: break;
     }
   }
 
-  bool Guardar() {
-    const bool config = GuardarTodo();
-    XMOW_LOG_CONTEXTO("[xmow menu] save and close: config ({})", config ? "ok" : "FAILED");
-    return config;
-  }
-
-  std::vector<Fila> filas_;
+  std::vector<Item> filas_;
   int fila_ = 0;
-  bool confirmar_ = false;
+  int confirmar_ = -1;  // the Fila (as int) whose restore is waiting for the second A, -1 none
   std::string aviso_;   // replaces the help until the next press (restore done, save failed)
 };
 
 // =====================================================================================================================
-// Advanced settings (L + R + Right)
-// =====================================================================================================================
-
-class MenuAvanzado {
- public:
-  // Once, at Instalar: the categories with the options whose cvar exists (empty categories are left out).
-  void Preparar() {
-    categorias_.clear();
-    // 0.1.34s: the developer pages (TESTS row, CPU EXPERIMENTS and GPU EXPERIMENTS categories) show only when the
-    // developer file xmow_bench.toml sits beside XMOW.nro. Checked once here; their cvars keep working from xmow.toml.
-    std::error_code ec;
-    mostrar_pruebas_ = std::filesystem::exists(ArchivoBench(), ec);
-    REXLOG_INFO("[xmow menu] developer pages (TESTS, CPU/GPU EXPERIMENTS) {}: xmow_bench.toml {}",
-                mostrar_pruebas_ ? "shown" : "hidden", mostrar_pruebas_ ? "found" : "not found");
-    for (const AdvancedCategory& c : kCategories) {
-      if (!mostrar_pruebas_ && (std::string_view(c.name) == "CPU EXPERIMENTS" ||
-                                std::string_view(c.name) == "GPU EXPERIMENTS")) {
-        continue;
-      }
-      Categoria categoria{&c, {}};
-      for (const AdvancedOption& o : c.options) {
-        if (Existe(o.cvar)) categoria.opciones.push_back(&o);
-      }
-      if (!categoria.opciones.empty()) categorias_.push_back(std::move(categoria));
-    }
-  }
-
-  void Abrir() {
-    nivel_ = 1;
-    fila_ = std::clamp(categoria_, 0, Total1() - 1);
-    aviso_.clear();
-    Mostrar();
-  }
-
-  // B: from the options back to the categories. Returns false when the menu must close (B at level 1).
-  bool Atras() {
-    if (nivel_ == 1) return false;
-    const bool pruebas = nivel_ == 3;
-    nivel_ = 1;
-    fila_ = (pruebas && mostrar_pruebas_) ? FilaPruebas() : categoria_;
-    aviso_.clear();
-    Mostrar();
-    return true;
-  }
-
-  bool Pulsar(uint64_t pulsados) {
-    aviso_.clear();
-    if (nivel_ == 3) return PulsarPruebas(pulsados);
-    if (nivel_ == 1) {
-      // Level 1: the categories, then TESTS (0.1.34, only with xmow_bench.toml: 0.1.34s) and SAVE TO CONFIG after it.
-      if (pulsados & kArriba) fila_ = Siguiente(fila_, Total1(), -1);
-      if (pulsados & kAbajo) fila_ = Siguiente(fila_, Total1(), 1);
-      if (pulsados & kBotonA) {
-        if (fila_ == FilaGuardar()) {
-          Guardar();
-        } else if (mostrar_pruebas_ && fila_ == FilaPruebas()) {
-          AbrirPruebas();
-        } else {
-          categoria_ = fila_;
-          nivel_ = 2;
-          fila_ = 0;
-        }
-      }
-      Mostrar();
-      return true;
-    }
-    // Level 2: L / R jump to the previous / next category.
-    if (pulsados & (kBotonL | kBotonR)) {
-      categoria_ = Siguiente(categoria_, Categorias(), pulsados & kBotonL ? -1 : 1);
-      fila_ = 0;
-    }
-    const auto& opciones = categorias_[size_t(categoria_)].opciones;
-    const int guardar = int(opciones.size());  // the SAVE TO CONFIG row
-    if (pulsados & kArriba) fila_ = Siguiente(fila_, guardar + 1, -1);
-    if (pulsados & kAbajo) fila_ = Siguiente(fila_, guardar + 1, 1);
-    if (fila_ == guardar) {
-      if (pulsados & kBotonA) Guardar();
-    } else if (pulsados & (kBotonA | kIzquierda | kDerecha)) {
-      const AdvancedOption& o = *opciones[size_t(fila_)];
-      const int actual = IndiceEleccion(o, Valor(o.cvar));
-      const int siguiente =
-          actual < 0 ? 0 : Siguiente(actual, int(o.choices.size()), pulsados & kIzquierda ? -1 : 1);
-      const std::string valor(o.choices[size_t(siguiente)].value);
-      if (o.restart) {
-        FijarReinicio(o.cvar, valor);
-      } else {
-        FijarVivo(o.cvar, valor);
-        if (InactivaEnModoJogo(o.cvar)) aviso_ = "NO EFFECT IN PLAY MODE: SET LOGS AND DIAGNOSTICS > PLAY MODE TO NO.";
-      }
-    }
-    Mostrar();
-    return true;
-  }
-
- private:
-  struct Categoria {
-    const AdvancedCategory* datos;
-    std::vector<const AdvancedOption*> opciones;
-  };
-
-  int Categorias() const { return int(categorias_.size()); }
-  int FilaPruebas() const { return Categorias(); }  // the TESTS row (only when mostrar_pruebas_)
-  int FilaGuardar() const { return Categorias() + (mostrar_pruebas_ ? 1 : 0); }
-  int Total1() const { return Categorias() + (mostrar_pruebas_ ? 2 : 1); }  // + TESTS (if shown) + SAVE TO CONFIG
-
-  // 0.1.34: the tests page (level 3), the [[test]] tables of xmow_bench.toml beside the NRO, read when it opens.
-  void AbrirPruebas() {
-    if (!mostrar_pruebas_) return;
-    if (xmow::bench::Activo()) {  // a live test runs (a blocking one keeps the menu closed): A on TESTS stops it
-      xmow::bench::Abortar("stopped from the menu");
-      aviso_ = "THE RUNNING TEST WAS STOPPED. ITS RESULTS ARE IN THE LOG.";
-      return;
-    }
-    error_pruebas_.clear();
-    pruebas_ = xmow::bench::Listar(ArchivoBench(), &ValidarBench, &error_pruebas_);
-    nivel_ = 3;
-    fila_ = 0;
-  }
-
-  // A starts the selected test and closes the menu (returns false); a test that cannot run says why.
-  bool PulsarPruebas(uint64_t pulsados) {
-    const int total = int(pruebas_.size());
-    if (total > 0 && (pulsados & kArriba)) fila_ = Siguiente(fila_, total, -1);
-    if (total > 0 && (pulsados & kAbajo)) fila_ = Siguiente(fila_, total, 1);
-    if ((pulsados & kBotonA) && total > 0) {
-      const xmow::bench::Entrada& p = pruebas_[size_t(fila_)];
-      std::string error;
-      if (!p.error.empty()) {
-        aviso_ = TextoMenu("TEST " + std::to_string(p.id) + " CANNOT RUN: " + p.error, 200);
-      } else if (xmow::bench::Iniciar(ArchivoBench(), p.id, &ValidarBench, &error)) {
-        XMOW_LOG_CONTEXTO("[xmow menu] TESTS: test {} '{}' started (about {:.0f} s; B aborts)", p.id, p.nombre,
-                          p.segundos);
-        return false;
-      } else {
-        aviso_ = TextoMenu(error, 200);
-        REXLOG_WARN("[xmow menu] TESTS: test {} not started: {}", p.id, error);
-      }
-    }
-    Mostrar();
-    return true;
-  }
-
-  // -1 when the value is not in the option's list (the menu then shows it raw).
-  static int IndiceEleccion(const AdvancedOption& o, std::string_view valor) {
-    for (size_t i = 0; i < o.choices.size(); ++i) {
-      if (MismoValor(o.choices[i].value, valor)) return int(i);
-    }
-    return -1;
-  }
-
-  void Guardar() {
-    const bool ok = GuardarTodo();
-    XMOW_LOG_CONTEXTO("[xmow menu] save to config ({})", ok ? "ok" : "FAILED");
-    aviso_ = ok ? kAvisoGuardado : kAvisoFallo;
-  }
-
-  void Mostrar() const {
-    std::vector<std::string> lineas;
-    std::string ayuda;
-    if (nivel_ == 3) {
-      const int total = int(pruebas_.size());
-      lineas.push_back(TextoMenu(total ? fmt::format("SETTINGS / TESTS  {}/{}", fila_ + 1, total) : "SETTINGS / TESTS"));
-      if (!total) {
-        lineas.push_back(TextoMenu("  " + (error_pruebas_.empty() ? std::string("NO TESTS IN THE FILE") : error_pruebas_)));
-        ayuda = kAyudaPruebas;
-      }
-      const int inicio = InicioVentana(fila_, total, kVisibles);
-      for (int i = inicio; i < std::min(inicio + kVisibles, total); ++i) {
-        const xmow::bench::Entrada& p = pruebas_[size_t(i)];
-        lineas.push_back(TextoMenu(fmt::format("{}{} {} ({:.0f} MIN{}){}", i == fila_ ? "> " : "  ", p.id, p.nombre,
-                                               std::max(1.0, std::round(p.segundos / 60.0)), p.vivo ? ", LIVE" : "",
-                                               p.error.empty() ? "" : " !")));
-      }
-      lineas.emplace_back("A: START / B: BACK");
-      if (total) {
-        const xmow::bench::Entrada& p = pruebas_[size_t(fila_)];
-        ayuda = p.error.empty() ? (p.ayuda.empty() ? std::string(kAyudaPruebas) : TextoMenu(p.ayuda, 400))
-                                : TextoMenu("CANNOT RUN: " + p.error, 200);
-      }
-    } else if (nivel_ == 1) {
-      lineas.emplace_back("SETTINGS / CATEGORIES");
-      for (int i = 0; i < Categorias(); ++i) {
-        lineas.push_back(TextoMenu(std::string(i == fila_ ? "> " : "  ") + categorias_[size_t(i)].datos->name));
-      }
-      if (mostrar_pruebas_) lineas.push_back(std::string(fila_ == FilaPruebas() ? "> " : "  ") + "TESTS");
-      lineas.push_back(std::string(fila_ == FilaGuardar() ? "> " : "  ") + "SAVE TO CONFIG");
-      lineas.emplace_back("ARROWS: SELECT / A: OPEN / B: CLOSE");
-      ayuda = fila_ == FilaGuardar()                        ? kAyudaGuardarConfig
-              : (mostrar_pruebas_ && fila_ == FilaPruebas()) ? kAyudaPruebas
-                                                             : categorias_[size_t(fila_)].datos->help;
-    } else {
-      const Categoria& c = categorias_[size_t(categoria_)];
-      const int total = int(c.opciones.size()) + 1;  // + SAVE TO CONFIG
-      const int inicio = InicioVentana(fila_, total, kVisibles);
-      lineas.push_back(TextoMenu(fmt::format("SETTINGS / {}  {}/{}", c.datos->name, fila_ + 1, total)));
-      for (int i = inicio; i < std::min(inicio + kVisibles, total); ++i) {
-        if (i == total - 1) {
-          lineas.push_back(std::string(i == fila_ ? "> " : "  ") + "SAVE TO CONFIG");
-          continue;
-        }
-        const AdvancedOption& o = *c.opciones[size_t(i)];
-        const std::string valor = Valor(o.cvar);
-        const int elegido = IndiceEleccion(o, valor);
-        std::string linea = fmt::format("{}{}: {}", i == fila_ ? "> " : "  ", o.label,
-                                        elegido < 0 ? std::string_view(valor) : o.choices[size_t(elegido)].label);
-        if (o.restart) linea += " (R)";
-        if (InactivaEnModoJogo(o.cvar)) linea += " (OFF: PLAY MODE)";
-        lineas.push_back(TextoMenu(linea));
-      }
-      lineas.emplace_back("A: CHANGE / L/R: CATEGORY / B: BACK");
-      if (fila_ == total - 1) {
-        ayuda = kAyudaGuardarConfig;
-      } else {
-        const AdvancedOption& o = *c.opciones[size_t(fila_)];
-        ayuda = std::string(o.help) + (o.restart ? kSufijoReinicio : "");
-      }
-    }
-    if (!aviso_.empty()) ayuda = aviso_;  // "SAVED TO THE CONFIG FILE..." until the next move
-    rex::ui::FijarSuperposicion(std::move(lineas));
-    rex::ui::FijarLetreiro(std::move(ayuda));
-  }
-
-  std::vector<Categoria> categorias_;
-  bool mostrar_pruebas_ = false;  // 0.1.34s: xmow_bench.toml found beside the NRO (set in Preparar)
-  int nivel_ = 1;
-  int categoria_ = 0;
-  int fila_ = 0;
-  std::string aviso_;
-  std::vector<xmow::bench::Entrada> pruebas_;  // 0.1.34: the tests page
-  std::string error_pruebas_;
-};
-
-// =====================================================================================================================
-// Achievements (L + R + Left), the shared menu template: 6 per page, A opens the detail card, B goes back.
+// Achievements tab (second tab), modelo-menu-port/codigo/conquistas.h: 6 per page, A opens the detail card, B goes back.
 // Everything is read at run time from the game's own XDBF (kernel_state()->title_xdbf(), loaded into the achievement
 // manager by KernelState::LoadAchievementsData); the icons are the XDBF's PNGs, nothing is shipped.
 // =====================================================================================================================
@@ -1172,23 +1093,20 @@ std::vector<std::string> EnvolverPalabras(std::string_view texto, size_t ancho, 
 
 class MenuConquistas {
  public:
-  // Opens on the list (never straight on a detail card).
-  void Abrir(rex::system::AchievementManager& gerente) {
-    detalle_ = false;
-    Mostrar(gerente);
-  }
+  // Entering the tab: on the list (never straight on a detail card).
+  void Reiniciar() { detalle_ = false; }
 
   // B: the detail card back to the list (true: consumed); false when already on the list (the menu closes).
-  bool Atras(rex::system::AchievementManager& gerente) {
+  bool Atras() {
     if (!detalle_) return false;
     detalle_ = false;
-    Mostrar(gerente);
     return true;
   }
 
-  void Mostrar(rex::system::AchievementManager& gerente, uint64_t pulsados = 0) {
+  // 0.1.38: `titulo` = the tab bar ("(L) ACHIEVEMENTS (R)  10/11"); the selected achievement's n/total is added to it.
+  void Mostrar(rex::system::AchievementManager& gerente, const std::string& titulo, uint64_t pulsados = 0) {
     const auto catalogo = gerente.ListAchievements();
-    std::vector<std::string> lineas{"WOLVERINE / ACHIEVEMENTS"};
+    std::vector<std::string> lineas{titulo};
     std::vector<rex::ui::IconoEnLinea> iconos;
     std::string letreiro;
     if (catalogo.empty()) {
@@ -1230,7 +1148,7 @@ class MenuConquistas {
         lineas.push_back(std::string(tiene ? " " : "\x02") + fila);
       }
       while (lineas.size() < 15) lineas.emplace_back();
-      lineas.emplace_back("L/R: PREVIOUS / NEXT / B: BACK");
+      lineas.emplace_back(kPieFicha);
       letreiro = "B: BACK TO LIST";
     } else {
       // Console style: each entry takes two lines, its icon (32x32, grey when locked) over both, the name and score on
@@ -1245,7 +1163,7 @@ class MenuConquistas {
       fila_ = std::clamp(fila_ + pasos, 0, total - 1);
       if (pulsados & kBotonA) {
         detalle_ = true;
-        Mostrar(gerente);
+        Mostrar(gerente, titulo);
         return;
       }
       int ganadas = 0;
@@ -1289,7 +1207,8 @@ class MenuConquistas {
       letreiro += descripcion.empty() ? TextoMenu(item.label, 400)
                                       : TextoMenu(fmt::format("{}: {}", item.label, descripcion), 400);
     }
-    if (!detalle_) lineas.emplace_back("ARROWS: NAVIGATE / A: DETAILS / B: CLOSE");
+    if (!detalle_) lineas.emplace_back(kPieConquistas);
+    if (!catalogo.empty()) lineas[0] = TextoMenu(fmt::format("{}  {}/{}", titulo, fila_ + 1, int(catalogo.size())));
     rex::ui::FijarLetreiro(std::move(letreiro));
     rex::ui::FijarSuperposicionConIconos(std::move(lineas), std::move(iconos));
   }
@@ -1297,6 +1216,277 @@ class MenuConquistas {
  private:
   int fila_ = 0;
   bool detalle_ = false;
+};
+
+// =====================================================================================================================
+// 0.1.39: the single menu. Tabs (L / R, wrapping), each remembers its row. See the file header for the tab list.
+// =====================================================================================================================
+
+constexpr char kFilaPruebas[] = "BENCH TESTS >";
+
+enum class TipoPestana { kPrincipal, kOpciones, kConquistas };  // kPrincipal = the SETTINGS tab
+
+struct Pestana {
+  TipoPestana tipo = TipoPestana::kOpciones;
+  const char* nombre = "";
+  const char* ayuda = "";                        // the tab's own help (the marquee right after switching to it)
+  std::vector<const AdvancedOption*> opciones;  // kOpciones: the rows whose cvar exists in this build
+  bool pruebas = false;                          // the TESTS tab: has the BENCH TESTS row after its options
+  int fila = 0;                                  // the row it remembers
+};
+
+class MenuUnico {
+ public:
+  // Once, at Instalar, in the order of the tabs: SETTINGS, ACHIEVEMENTS (with the kernel's manager), CONTROLS, the
+  // developer / advanced option tabs that have rows (table order), TESTS (only with xmow_bench.toml).
+  void Preparar() {
+    pestanas_.clear();
+    // 0.1.34s: the developer tab (TESTS: the experiments and the bench list) shows only when the developer file
+    // xmow_bench.toml sits beside XMOW.nro. Checked once here; the experiments' cvars keep working from xmow.toml.
+    std::error_code ec;
+    mostrar_pruebas_ = std::filesystem::exists(ArchivoBench(), ec);
+    REXLOG_INFO("[xmow menu] developer tab (TESTS) {}: xmow_bench.toml {}", mostrar_pruebas_ ? "shown" : "hidden",
+                mostrar_pruebas_ ? "found" : "not found");
+    Pestana principal;
+    principal.tipo = TipoPestana::kPrincipal;
+    principal.nombre = "SETTINGS";
+    const AdvancedCategory* categoria_pruebas = nullptr;
+    const AdvancedCategory* categoria_controles = nullptr;
+    std::vector<Pestana> avanzadas;  // the developer / advanced tabs, grouped at the end (like LP3's Tests)
+    for (const AdvancedCategory& c : kCategories) {
+      const std::string_view nombre(c.name);
+      if (nombre == "SETTINGS") {
+        principal.ayuda = c.help;
+        continue;
+      }
+      if (nombre == "TESTS") {
+        categoria_pruebas = &c;
+        continue;
+      }
+      if (nombre == "CONTROLS") {
+        categoria_controles = &c;
+        continue;
+      }
+      Pestana p = PestanaDe(c);
+      if (!p.opciones.empty()) avanzadas.push_back(std::move(p));
+    }
+    pestanas_.push_back(std::move(principal));
+    if (LosDatos().conquistas) {
+      Pestana p;
+      p.tipo = TipoPestana::kConquistas;
+      p.nombre = "ACHIEVEMENTS";
+      pestanas_.push_back(std::move(p));
+    }
+    if (categoria_controles) {
+      Pestana p = PestanaDe(*categoria_controles);
+      if (!p.opciones.empty()) pestanas_.push_back(std::move(p));
+    }
+    for (Pestana& p : avanzadas) pestanas_.push_back(std::move(p));
+    if (mostrar_pruebas_ && categoria_pruebas) {
+      Pestana p = PestanaDe(*categoria_pruebas);
+      p.pruebas = true;
+      pestanas_.push_back(std::move(p));
+    }
+    rapido_.Preparar();
+    pestana_ = 0;
+  }
+
+  // Opens the menu: always on the SETTINGS tab (never straight on a detail card or the bench list).
+  void Abrir() { IrA(0, false); }
+
+  // Switches to a tab; `con_ayuda`: the marquee shows the tab's help until the next press.
+  void IrA(int indice, bool con_ayuda) {
+    pestana_ = std::clamp(indice, 0, int(pestanas_.size()) - 1);
+    en_pruebas_ = false;
+    aviso_.clear();
+    ayuda_pestana_ = con_ayuda;
+    rapido_.Abrir();  // a pending RESTORE DEFAULTS confirmation is cancelled
+    conquistas_.Reiniciar();
+    Mostrar();
+  }
+
+  // B: an achievement's card or the bench list go back first. Returns false when the menu must close.
+  bool Atras() {
+    const Pestana& p = pestanas_[size_t(pestana_)];
+    if (p.tipo == TipoPestana::kConquistas) {
+      if (!conquistas_.Atras()) return false;
+    } else if (en_pruebas_) {
+      en_pruebas_ = false;
+    } else {
+      return false;
+    }
+    aviso_.clear();
+    Mostrar();
+    return true;
+  }
+
+  // `pulsados` = buttons newly pressed at this poll. Returns false when the menu must close.
+  bool Pulsar(uint64_t pulsados) {
+    aviso_.clear();
+    const bool ambos = (pulsados & kBotonL) && (pulsados & kBotonR);
+    if (!ambos && (pulsados & (kBotonL | kBotonR))) {
+      IrA(Siguiente(pestana_, int(pestanas_.size()), pulsados & kBotonL ? -1 : 1), true);
+      return true;
+    }
+    ayuda_pestana_ = false;
+    Pestana& p = pestanas_[size_t(pestana_)];
+    switch (p.tipo) {
+      case TipoPestana::kPrincipal:
+        if (!rapido_.Pulsar(pulsados)) return false;
+        break;
+      case TipoPestana::kConquistas: break;  // Mostrar hands the press to the achievements list
+      case TipoPestana::kOpciones:
+        if (en_pruebas_) return PulsarPruebas(pulsados);
+        PulsarOpciones(p, pulsados);
+        break;
+    }
+    Mostrar(pulsados);
+    return true;
+  }
+
+ private:
+  Pestana PestanaDe(const AdvancedCategory& c) const {
+    Pestana p;
+    p.tipo = TipoPestana::kOpciones;
+    p.nombre = c.name;
+    p.ayuda = c.help;
+    for (const AdvancedOption& o : c.options) {
+      if (Existe(o.cvar)) p.opciones.push_back(&o);
+    }
+    return p;
+  }
+
+  // "(L) NAME (R)  tab/tabs": 28 columns at most (the longest tab name is LOGS AND DIAGNOSTICS). The font has no "<".
+  std::string Prefijo() const {
+    return fmt::format("(L) {} (R)  {}/{}", pestanas_[size_t(pestana_)].nombre, pestana_ + 1, pestanas_.size());
+  }
+  std::string Cabecera(int fila, int total) const {
+    return TextoMenu(total > 0 ? fmt::format("{}  {}/{}", Prefijo(), fila + 1, total) : Prefijo());
+  }
+
+  void PulsarOpciones(Pestana& p, uint64_t pulsados) {
+    const int cuantas = int(p.opciones.size());
+    const int total = cuantas + (p.pruebas ? 1 : 0);  // + BENCH TESTS (TESTS tab); no SAVE row: closing the menu saves
+    if (total == 0) return;
+    if (pulsados & kArriba) p.fila = Siguiente(p.fila, total, -1);
+    if (pulsados & kAbajo) p.fila = Siguiente(p.fila, total, 1);
+    if (p.pruebas && p.fila == cuantas) {
+      if (pulsados & kBotonA) AbrirPruebas();
+    } else if (pulsados & (kBotonA | kIzquierda | kDerecha)) {
+      CambiarOpcion(*p.opciones[size_t(p.fila)], pulsados & kIzquierda ? -1 : 1, aviso_);
+    }
+  }
+
+  // 0.1.34: the bench list, the [[test]] tables of xmow_bench.toml beside the NRO, read when it opens.
+  void AbrirPruebas() {
+    if (!mostrar_pruebas_) return;
+    if (xmow::bench::Activo()) {  // a live test runs (a blocking one keeps the menu closed): A on TESTS stops it
+      xmow::bench::Abortar("stopped from the menu");
+      aviso_ = "THE RUNNING TEST WAS STOPPED. ITS RESULTS ARE IN THE LOG.";
+      return;
+    }
+    error_pruebas_.clear();
+    pruebas_ = xmow::bench::Listar(ArchivoBench(), &ValidarBench, &error_pruebas_);
+    en_pruebas_ = true;
+    fila_pruebas_ = 0;
+  }
+
+  // A starts the selected test and closes the menu (returns false); a test that cannot run says why.
+  bool PulsarPruebas(uint64_t pulsados) {
+    const int total = int(pruebas_.size());
+    if (total > 0 && (pulsados & kArriba)) fila_pruebas_ = Siguiente(fila_pruebas_, total, -1);
+    if (total > 0 && (pulsados & kAbajo)) fila_pruebas_ = Siguiente(fila_pruebas_, total, 1);
+    if ((pulsados & kBotonA) && total > 0) {
+      const xmow::bench::Entrada& p = pruebas_[size_t(fila_pruebas_)];
+      std::string error;
+      if (!p.error.empty()) {
+        aviso_ = TextoMenu("TEST " + std::to_string(p.id) + " CANNOT RUN: " + p.error, 200);
+      } else if (xmow::bench::Iniciar(ArchivoBench(), p.id, &ValidarBench, &error)) {
+        XMOW_LOG_CONTEXTO("[xmow menu] TESTS: test {} '{}' started (about {:.0f} s; B aborts)", p.id, p.nombre,
+                          p.segundos);
+        return false;
+      } else {
+        aviso_ = TextoMenu(error, 200);
+        REXLOG_WARN("[xmow menu] TESTS: test {} not started: {}", p.id, error);
+      }
+    }
+    Mostrar();
+    return true;
+  }
+
+  void Mostrar(uint64_t pulsados = 0) {
+    const Pestana& p = pestanas_[size_t(pestana_)];
+    std::vector<std::string> lineas;
+    std::string ayuda;
+    if (p.tipo == TipoPestana::kConquistas) {
+      rex::system::AchievementManager* gerente = LosDatos().conquistas;
+      if (gerente) conquistas_.Mostrar(*gerente, Prefijo(), pulsados);
+      return;
+    }
+    if (p.tipo == TipoPestana::kPrincipal) {
+      lineas.push_back(Cabecera(rapido_.Seleccion(), rapido_.Total()));
+      rapido_.Cuerpo(lineas);
+      lineas.emplace_back(rapido_.FilaReinicio() ? kPieReinicio : kPie);
+      ayuda = ayuda_pestana_ ? std::string(p.ayuda) : rapido_.Ayuda();
+    } else if (en_pruebas_) {
+      const int total = int(pruebas_.size());
+      lineas.push_back(Cabecera(fila_pruebas_, total));
+      if (!total) {
+        lineas.push_back(TextoMenu("  " + (error_pruebas_.empty() ? std::string("NO TESTS IN THE FILE") : error_pruebas_)));
+        ayuda = kAyudaPruebas;
+      }
+      const int inicio = InicioVentana(fila_pruebas_, total, kVisibles);
+      for (int i = inicio; i < std::min(inicio + kVisibles, total); ++i) {
+        const xmow::bench::Entrada& e = pruebas_[size_t(i)];
+        lineas.push_back(TextoMenu(fmt::format("{}{} {} ({:.0f} MIN{}){}", i == fila_pruebas_ ? "> " : "  ", e.id, e.nombre,
+                                               std::max(1.0, std::round(e.segundos / 60.0)), e.vivo ? ", LIVE" : "",
+                                               e.error.empty() ? "" : " !")));
+      }
+      lineas.emplace_back(kPiePruebas);
+      if (total) {
+        const xmow::bench::Entrada& e = pruebas_[size_t(fila_pruebas_)];
+        ayuda = e.error.empty() ? (e.ayuda.empty() ? std::string(kAyudaPruebas) : TextoMenu(e.ayuda, 400))
+                                : TextoMenu("CANNOT RUN: " + e.error, 200);
+      }
+    } else {
+      const int cuantas = int(p.opciones.size());
+      const int total = cuantas + (p.pruebas ? 1 : 0);  // + BENCH TESTS; no SAVE row (closing the menu saves)
+      const int inicio = InicioVentana(p.fila, total, kVisibles);
+      lineas.push_back(Cabecera(p.fila, total));
+      for (int i = inicio; i < std::min(inicio + kVisibles, total); ++i) {
+        const std::string cursor = i == p.fila ? "> " : "  ";
+        if (p.pruebas && i == cuantas) {
+          lineas.push_back(cursor + kFilaPruebas);
+        } else {
+          lineas.push_back(TextoMenu(cursor + LineaOpcion(*p.opciones[size_t(i)])));
+        }
+      }
+      const bool es_pruebas_fila = p.pruebas && p.fila == cuantas;
+      lineas.emplace_back(!es_pruebas_fila && total > 0 && p.opciones[size_t(p.fila)]->restart ? kPieReinicio : kPie);
+      if (ayuda_pestana_) {
+        ayuda = p.ayuda;
+      } else if (es_pruebas_fila) {
+        ayuda = kAyudaPruebas;
+      } else if (total > 0) {
+        ayuda = AyudaOpcion(*p.opciones[size_t(p.fila)]);
+      }
+    }
+    if (!aviso_.empty()) ayuda = aviso_;  // a notice (test stopped, write failed) until the next move
+    rex::ui::FijarSuperposicion(std::move(lineas));
+    rex::ui::FijarLetreiro(std::move(ayuda));
+  }
+
+  std::vector<Pestana> pestanas_;
+  MenuRapido rapido_;
+  MenuConquistas conquistas_;
+  bool mostrar_pruebas_ = false;  // 0.1.34s: xmow_bench.toml found beside the NRO (set in Preparar)
+  bool en_pruebas_ = false;       // the bench list (opened from the BENCH TESTS row) is showing
+  bool ayuda_pestana_ = false;    // the marquee shows the tab's help (right after L / R)
+  int pestana_ = 0;
+  int fila_pruebas_ = 0;
+  std::string aviso_;
+  std::vector<xmow::bench::Entrada> pruebas_;
+  std::string error_pruebas_;
 };
 
 // The unlock toast (menu closed, top right, ~4 s): the icon over the first two lines (columns 0-2), the header and the
@@ -1329,25 +1519,11 @@ void AvisoConquista(const rex::system::AchievementInfo& item) {
 // The controller filter: chords, menu state, input blocking
 // =====================================================================================================================
 
-enum class Menu { kCerrado, kRapido, kAvanzado, kConquistas };
-
-struct Atajo {
-  uint64_t acorde;
-  Menu menu;
-};
-constexpr Atajo kAtajos[] = {
-    {kAcordeRapido, Menu::kRapido},
-    {kAcordeAvanzado, Menu::kAvanzado},
-    {kAcordeConquistas, Menu::kConquistas},
-};
-
 struct Estado {
   std::mutex candado;
   bool instalado = false;
-  Menu menu = Menu::kCerrado;
-  MenuRapido rapido;
-  MenuAvanzado avanzado;
-  MenuConquistas conquistas;
+  bool abierto = false;  // 0.1.38: the one menu is open
+  MenuUnico menu;
   std::array<uint64_t, 8> antes{};   // buttons held at each slot's previous poll
   std::array<bool, 8> soltar{};      // after closing: the slot stays blocked until all its buttons are released
   bool bancada_vista = false;        // 0.1.34b: a blocking bench test had the controller at the previous poll
@@ -1357,46 +1533,40 @@ Estado& ElEstado() {
   return e;
 }
 
+// 0.1.39: closing saves (as Lost Planet 3's menu): every key of the menu goes to xmow.toml when anything changed, and the
+// pending "*" values become the written ones. No change, no write.
 void Cerrar(Estado& e) {
-  e.menu = Menu::kCerrado;
+  e.abierto = false;
   e.soltar.fill(true);
   Datos& d = LosDatos();
-  if (!d.pendientes.empty()) {
-    XMOW_LOG_CONTEXTO("[xmow menu] {} unsaved (R) change(s) dropped", d.pendientes.size());
-    d.pendientes.clear();
+  if (d.sucio || !d.pendientes.empty()) {
+    const bool ok = GuardarTodo();
+    XMOW_LOG_CONTEXTO("[xmow menu] saved on close ({})", ok ? "ok" : "FAILED");
   }
   rex::ui::FijarSuperposicion({});
   rex::ui::FijarLetreiro({});
   XMOW_LOG_CONTEXTO("[xmow menu] closed");
 }
 
-void Alternar(Estado& e, Menu menu) {
-  if (e.menu == menu) {
+// The + and - chord opens the menu on SETTINGS; pressed again while it is open it closes (and saves).
+void Alternar(Estado& e) {
+  e.antes.fill(UINT64_MAX);  // what is held now (the chord) does not count as a new press
+  e.soltar.fill(false);
+  if (e.abierto) {
     Cerrar(e);
     return;
   }
-  if (menu == Menu::kConquistas && !LosDatos().conquistas) return;  // no kernel achievement manager (not installed)
-  LosDatos().pendientes.clear();  // switching menus drops unsaved (R) changes, as closing does
-  e.menu = menu;
-  e.antes.fill(UINT64_MAX);  // what is held now (the chord) does not count as a new press
-  e.soltar.fill(false);
-  if (menu == Menu::kRapido) {
-    e.rapido.Abrir();
-    XMOW_LOG_CONTEXTO("[xmow menu] quick menu opened");
-  } else if (menu == Menu::kConquistas) {
-    e.conquistas.Abrir(*LosDatos().conquistas);
-    XMOW_LOG_CONTEXTO("[xmow menu] achievements opened");
-  } else {
-    e.avanzado.Abrir();
-    XMOW_LOG_CONTEXTO("[xmow menu] advanced settings opened");
-  }
+  LosDatos().pendientes.clear();
+  e.abierto = true;
+  e.menu.Abrir();
+  XMOW_LOG_CONTEXTO("[xmow menu] opened on SETTINGS");
 }
 
 bool Filtro(size_t ranura, uint64_t botones) {
   Estado& e = ElEstado();
   std::lock_guard<std::mutex> cerrojo(e.candado);
   if (!e.instalado) return false;
-  if (ranura >= e.antes.size()) return e.menu != Menu::kCerrado || xmow::bench::Bloqueante();
+  if (ranura >= e.antes.size()) return e.abierto || xmow::bench::Bloqueante();
   const uint64_t antes = std::exchange(e.antes[ranura], botones);
   if (e.soltar[ranura]) {
     if (botones == 0) e.soltar[ranura] = false;
@@ -1417,26 +1587,19 @@ bool Filtro(size_t ranura, uint64_t botones) {
     if (botones == 0) e.soltar[ranura] = false;
     return true;
   }
-  // A held chord is always swallowed; only its rising edge opens / closes / switches a menu.
-  for (const Atajo& atajo : kAtajos) {
-    if (atajo.acorde != 0 && (botones & atajo.acorde) == atajo.acorde) {
-      if ((antes & atajo.acorde) != atajo.acorde) Alternar(e, atajo.menu);
-      return true;
-    }
+  // A held chord is always swallowed; only its rising edge opens / closes the menu.
+  if (kAcordeRapido != 0 && (botones & kAcordeRapido) == kAcordeRapido) {
+    if ((antes & kAcordeRapido) != kAcordeRapido) Alternar(e);
+    return true;
   }
-  if (e.menu == Menu::kCerrado) return false;
+  if (!e.abierto) return false;
   const uint64_t pulsados = botones & ~antes & kControles;
-  if (pulsados & kBotonB) {
-    // B on an achievement's detail card goes back to the list; only B on the list closes the menu.
-    if (e.menu == Menu::kConquistas && e.conquistas.Atras(*LosDatos().conquistas)) {
-      // consumed by the detail card
-    } else if (e.menu != Menu::kAvanzado || !e.avanzado.Atras()) {
-      Cerrar(e);
-    }
+  if (pulsados & kBotonMas) {
+    Cerrar(e);  // + closes (and saves), as in Lost Planet 3
+  } else if (pulsados & kBotonB) {
+    e.menu.Atras();  // B only goes back from an achievement's card or the bench list; otherwise it does nothing
   } else if (pulsados) {
-    if (e.menu == Menu::kRapido && !e.rapido.Pulsar(pulsados)) Cerrar(e);
-    if (e.menu == Menu::kAvanzado && !e.avanzado.Pulsar(pulsados)) Cerrar(e);
-    if (e.menu == Menu::kConquistas) e.conquistas.Mostrar(*LosDatos().conquistas, pulsados);
+    if (!e.menu.Pulsar(pulsados)) Cerrar(e);
   }
   return true;  // the game does not see the controller while a menu is open
 }
@@ -1473,17 +1636,26 @@ void Instalar(const std::filesystem::path& config, rex::system::AchievementManag
         REXLOG_WARN("[xmow menu] cvar {} is not in this build: its row is hidden", nombre);
         return;
       }
-      d.claves.push_back({info->name, info->default_value, info->type == rex::cvar::FlagType::String});
+      Clave c;
+      c.nombre = info->name;
+      c.compilado = info->default_value;
+      c.defecto = c.compilado;  // xmow_padrao.toml may change it (CargarPadrao)
+      c.fabrica = c.compilado;
+      for (const ValorFabrica& f : kFabrica) {
+        if (c.nombre == f.cvar) c.fabrica = f.valor;
+      }
+      c.texto = info->type == rex::cvar::FlagType::String;
+      d.claves.push_back(std::move(c));
     };
     for (const char* nombre : kQuickCvars) anadir(nombre);
     for (const AdvancedCategory& c : kCategories) {
       for (const AdvancedOption& o : c.options) anadir(o.cvar);
     }
-    e.rapido.Preparar();
-    e.avanzado.Preparar();
+    CargarPadrao();
+    e.menu.Preparar();
     e.instalado = true;
-    REXLOG_INFO("[xmow menu] installed: + and - quick menu, L + R + Right advanced settings, L + R + Left "
-                "achievements; {} cvars; config {}",
+    REXLOG_INFO("[xmow menu] installed: one menu with tabs (L / R): + and - opens / closes it on SETTINGS (saves on "
+                "close); {} cvars; config {}",
                 d.claves.size(), config.string());
   }
   rex::input::FijarFiltroMando(&Filtro);
