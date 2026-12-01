@@ -6,7 +6,7 @@ Xbox 360. O ReXGlue recompila o código PowerPC do jogo para ARM64. A camada do 
 partir dos shaders traduzidos do próprio jogo.
 
 > [!NOTE]
-> **Versão final 0.1.34s: NRO pronto + instalador para Windows.** Não precisa compilar nem instalar Python. O instalador
+> **Versão 1.0 (build 0.1.39): NRO pronto + instalador para Windows.** Não precisa compilar nem instalar Python. O instalador
 > gera os arquivos do jogo e os shaders a partir do seu próprio disco. Veja [Instalar](#instalar) e
 > [Reportar bugs](#reportar-bugs). Correções pequenas só atualizam o repositório e os links; build nova só se surgir algo
 > que melhore muito.
@@ -20,61 +20,53 @@ partir dos shaders traduzidos do próprio jogo.
 
 ## Instalar
 
-Na [release v0.1.34s](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s) há dois arquivos:
-`XMOW-nx-v0.1.34s.zip` (NRO, `xmow.toml` e LEIA-ME) e `XMOW-nx-installer-v0.1.34s.zip` (instalador). O jogo não vem
-incluído.
-
-**Build BOOST (0.1.35, opcional):** a mesma release tem também `XMOW-nx-v0.1.35-boost.zip`. É o mesmo jogo, com o mesmo
-instalador e os mesmos shaders; muda só o NRO (e o `xmow.toml`), que ganha um boost dinâmico de CPU e GPU no menu rápido.
-Quando o fps cai abaixo de ~27, a CPU sobe até o teto escolhido (1224/1428/1581/1785 MHz) e volta sozinha após 3 s sem
-quedas. Quando o limite é a GPU, ela sobe até o teto (614 por padrão; 768 = clock do dock; 921) e volta. Funciona por cima
-do clock que estiver valendo (o do console ou um perfil sys-clk/HorizonOC). Com os dois em OFF, fica igual à 0.1.34s.
-
-O que melhora em relação ao build sem boost (mesmas configurações; medido no teste 62, em cenas diferentes, então é uma
-estimativa):
-
-| Perfil | Métrica | Sem boost | Com boost |
-|---|---|---|---|
-| HorizonOC 1428 | fps médio | 28,58 | 29,40 (+3 %) |
-| HorizonOC 1428 | 1 % low | 17,2 | 19,9 (+16 %) |
-| HorizonOC 1428 | quadros acima de 40 ms | 9,7 % | 3,9 % (-60 %) |
-| Clock padrão 1020 | fps médio | 27,64 | 28,82 (+4 %) |
-| Clock padrão 1020 | 1 % low | 16,5 | 18,3 (+11 %) |
-| Clock padrão 1020 | quadros acima de 40 ms | 17,6 % | 8,3 % (-53 %) |
-
-Há mais calor e gasto de bateria só enquanto um boost está ativo (nas lutas, sobre um perfil de 1428, a CPU ficou em boost
-25-33 % do tempo). O build sem boost continua disponível para quem prefere os clocks intocados.
-
-Observação: as configurações do BOOST ficam no `xmow.toml` do zip do boost. Se você copiar só o novo `XMOW.nro` por cima de uma instalação antiga e mantiver o seu `xmow.toml` antigo, o CPU BOOST fica em OFF (o GPU BOOST já vem ligado por padrão). Para ter os dois, use o `xmow.toml` do zip do boost, ou ligue o CPU BOOST no menu rápido (UP TO 1785) e salve. Uma instalação completa a partir do zip do boost não precisa de nada a mais.
-
-> **Aviso de overclock:** o build BOOST sobe os clocks de CPU e GPU enquanto é preciso. Todos os tetos estão dentro das
-> tabelas de clock do próprio console (1785 MHz de CPU é o clock de boost do sistema; 768 MHz de GPU é o clock do dock), e
-> o port devolve o clock quando o boost termina e quando o jogo fecha. Mesmo assim, clocks mais altos significam mais calor
-> e gasto de bateria. Use por sua conta e risco: o autor não se responsabiliza por nenhum dano. Dá para desligar nos menus
-> ou usar o build sem boost.
+Baixe da [release v1.0](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0) o `XMOW-nx-v1.0.zip`
+(NRO, `xmow.toml` e LEIA-ME) e o instalador `XMOW-nx-installer-v0.1.34s.zip` (o mesmo da 0.1.34s, também anexado na
+release). O jogo não vem incluído.
 
 1. Extraia o instalador e rode `xmow_setup.exe` (Windows). Informe o seu `.iso` do disco de Xbox 360 (**Uncaged
    Edition**, sem title update) ou a pasta do disco já extraído, e uma pasta de saída. Ele extrai o jogo para
-   `switch\XMOW\game_root` e gera os 4 arquivos de shader a partir do seu disco, conferindo cada um. Leva de 30 a 45
+   `switch\XMOW\game_root` e gera os arquivos de shader a partir do seu disco, conferindo cada um. Leva de 30 a 45
    minutos e precisa de uns 10 GB livres no PC. Nada é enviado para fora.
-2. Copie para a raiz do cartão SD a pasta `switch` do `XMOW-nx-v0.1.34s.zip` e a pasta `switch` que o instalador criou.
+2. Copie para a raiz do cartão SD a pasta `switch` do `XMOW-nx-v1.0.zip` e a pasta `switch` que o instalador criou.
    As duas vão para `/switch/XMOW/`.
 3. Abra por um forwarder NSP (ou pelo Homebrew Menu em modo aplicativo): o port precisa da memória inteira de
    aplicativo.
+
+**Vindo da 0.1.34s ou da 0.1.35 boost:** os arquivos do jogo e os shaders são os mesmos; troque só o `XMOW.nro` e o
+`xmow.toml`.
+
 O idioma segue o do console, como no Xbox 360 (o disco tem inglês, francês, espanhol e italiano; os outros ficam em
-inglês). Menu rápido > LANGUAGE escolhe outro, depois de reiniciar o jogo.
+inglês). SETTINGS > LANGUAGE escolhe outro, depois de reiniciar o jogo.
 
-**Vindo da 0.1.34f:** só o `shadercache_dksh_vs.bin` mudou. Rode o instalador novo com `--no-game-root` (não copia o
-jogo de novo), copie o `shadercache_dksh_vs.bin` novo por cima do antigo e troque o `XMOW.nro` e o `xmow.toml`.
+### Novidades da 1.0 (build 0.1.39)
 
-**Jogo mais fluido (recomendado):** as lutas pesadas são limitadas pela CPU. Com sys-clk ou HorizonOC, crie um perfil
-para este jogo com a **CPU em 1428 MHz, portátil e no dock** (foi o usado nos testes). No clock de fábrica, baixar a
-resolução interna (menu rápido > INTERNAL RESOLUTION) ajuda nas cenas pesadas. O port não muda o clock da CPU por
-enquanto.
+- **CPU mais rápida:** opções melhores do recompilador e uma build otimizada com um perfil de jogo real (PGO + LTO). Nos
+  testes (mesma cena, mesmas configurações): fps médio 28,9 -> 29,8; o 1 % pior 18,5 -> cerca de 21 fps; quadros acima
+  de 40 ms 7,9 % -> 1,5 %. O boost de CPU quase não precisou entrar.
+- **Menu novo:** `+` ou `−` abre o menu em SETTINGS; `L` / `R` trocam de aba (SETTINGS, ACHIEVEMENTS, CONTROLS,
+  GRAPHICS, FRAME PACING, GPU AND CACHE, DEKO RENDERING, AUDIO, PORT FIXES, LOGS AND DIAGNOSTICS); `+` fecha e salva
+  sozinho. Itens com `*` valem depois de reiniciar. Os atalhos antigos `L + R + →` / `L + R + ←` saíram.
+- **SETTINGS** reúne o que a maioria precisa: idioma, limite de fps (30, ou 60 EXPERIMENTAL), resoluções (portátil e
+  dock, interna e de saída, resolução dinâmica), vibração, layout de botões do Xbox, mudo, upscaler, nitidez, sombras,
+  detalhe, distância de visão, iluminação, névoa, contador de FPS, os boosts e RESTORE DEFAULTS (volta às configurações
+  desta release; aperte A duas vezes).
+- **CPU BOOST e GPU BOOST vêm na própria build** (antes eram um download à parte), em SETTINGS: quando o fps cai, a CPU
+  e a GPU sobem até o teto escolhido e voltam depois.
 
-**Aviso de shaders:** quando o jogo compila um shader novo (causa das travadinhas curtas), aparece
-`NEW SHADERS: COMPILING` no canto superior esquerdo. Se incomodar, aperte START para pausar, espere
-`NEW SHADERS: DONE` e continue (compila mais rápido pausado). Menu rápido > SHADER NOTICE desliga o aviso.
+> **Aviso de overclock:** com CPU BOOST / GPU BOOST ligados, o port sobe os clocks de CPU e GPU enquanto o fps cai e os
+> devolve depois e quando o jogo fecha. Todos os tetos estão dentro das tabelas de clock do próprio console. Clocks mais
+> altos significam mais calor e gasto de bateria. Use por sua conta e risco: o autor não se responsabiliza por nenhum
+> dano. Desligue os dois em SETTINGS se preferir os clocks de fábrica.
+
+**Shaders:** o instalador monta a partir do seu disco a biblioteca de 16.457 shaders e o cache já compilado, então
+quase tudo vem pronto. Alguns poucos ainda são compilados no console na primeira vez que uma área os mostra; eles ficam
+salvos no SD (`/switch/XMOW/cache`), então uma travadinha curta na primeira visita some nas seguintes. Enquanto compila,
+aparece `NEW SHADERS: COMPILING n - PRESS START TO WAIT` no canto superior esquerdo: aperte START para pausar até
+terminar, se incomodar. SETTINGS > SHADER COMPILE NOTICE desliga o aviso.
+
+**Problemas conhecidos:** nos tanques do laboratório, às vezes o vidro brilha branco em vez de transparente (reiniciar o
+jogo resolve); na parte do barco, alguns traçantes de tiro somem perto da arma.
 
 ## Reportar bugs
 
@@ -82,7 +74,7 @@ Bugs podem aparecer. Se achar um, abra uma [issue](https://github.com/ramonDias0
 seguinte, que é o que precisamos para corrigir:
 
 1. Anote o que aconteceu, onde (fase / área), o que você fez logo antes e se acontece de novo.
-2. Ligue o log: `L + R + →` > **LOGS AND DIAGNOSTICS** > **PLAY MODE: NO**, **LOG LEVEL: INFO**, **SAVE TO CONFIG**.
+2. Ligue o log: menu (`+` ou `−`) > aba **LOGS AND DIAGNOSTICS** > **PLAY MODE: NO**, **LOG LEVEL: INFO**. Feche com `+`.
 3. Reinicie o jogo e repita o erro. Foto ou vídeo ajudam (`L3 + R3` captura a tela).
 4. Anexe num `.zip` a pasta `/switch/XMOW/logs/` inteira (com `logs/rex`), o seu `/switch/XMOW/xmow.toml`, os arquivos
    da hora do erro em `/atmosphere/crash_reports/`, `/atmosphere/fatal_reports/` e `/atmosphere/erpt_reports/`, a
@@ -91,16 +83,17 @@ seguinte, que é o que precisamos para corrigir:
 
 ## Estado do port
 
-Versão final: **0.1.34s** ([release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s), testada no Switch
-físico). Mudanças desde a 0.1.16 em [release-v0.1.34f.md](docs/release-v0.1.34f.md); da 0.1.34f para a 0.1.34s, nas
-notas da [release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s).
+Versão atual: **1.0** (build 0.1.39) ([release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0), testada no Switch
+físico). Mudanças desde a 0.1.16 em [release-v0.1.34f.md](docs/release-v0.1.34f.md); depois disso, nas notas das
+releases [v0.1.34s](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s) e
+[v1.0](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0).
 
 | Área | Estado |
 | --- | --- |
 | Switch físico | A primeira fase é jogável do começo ao fim, com HUD, cutscenes, áudio e menus. |
-| Desempenho | Cerca de 25 a 30 % mais FPS que a 0.1.34f nas cenas mais pesadas de GPU; lutas limitadas pela CPU (perfil de 1428 MHz recomendado). |
+| Desempenho | Portátil com 3D em 960x540: média de 29,8 fps nos testes (limite de 30), quadros lentos raros; boost de CPU/GPU embutido. |
 | Dock | Perfil próprio automático: resolução interna 1280x720, saída 1920x1080 (2560x1440 experimental), upscaler OFF/LINEAR/CAS/FSR1. |
-| Idioma | Segue o do console (inglês, francês, espanhol ou italiano); menu rápido > LANGUAGE escolhe outro. |
+| Idioma | Segue o do console (inglês, francês, espanhol ou italiano); SETTINGS > LANGUAGE escolhe outro. |
 
 ## Compilar do código-fonte (opcional)
 
@@ -128,9 +121,9 @@ dump. A entrega fica em `out/sd/switch/XMOW/`, e o disco extraído vai em `game_
 
 | Comando | Função |
 | --- | --- |
-| `+` e `−` juntos | Menu rápido do port (resolução de saída, GPU boost oficial, névoa de altura e outras opções). |
-| `L + R + →` | Ajustes avançados (renderização, desempenho e diagnóstico). |
-| `L3 + R3` | Captura de diagnóstico do próximo quadro (texturas resolvidas em `volcado_NN/` e trace no log). |
+| `+` ou `−` | Menu do port (abre em SETTINGS; `L` / `R` trocam de aba; `+` fecha e salva). |
+| `L3 + R3` | Captura de tela. |
+| `START` | Com o aviso de shaders na tela, pausa até a compilação terminar. |
 
 O port grava logs em `/switch/XMOW/logs/`. Shaders que faltarem na biblioteca vão para `shaders_dump/`.
 
@@ -186,51 +179,53 @@ Xbox 360. It uses ReXGlue for static recompilation and the app layer and Deko3D 
 
 **Videos on a physical Switch (0.1.34s):** [gameplay 1](docs/videos/xmow-gameplay-1.mp4), [gameplay 2](docs/videos/xmow-gameplay-2.mp4).
 
-**Install (release v0.1.34s: ready NRO + Windows installer, no building, no Python):** the
-[release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s) has `XMOW-nx-v0.1.34s.zip` (NRO, `xmow.toml`,
-readme) and `XMOW-nx-installer-v0.1.34s.zip`. The game is not included.
-
-**Optional BOOST build (0.1.35):** the same release also has `XMOW-nx-v0.1.35-boost.zip`: same game, same installer and
-shaders, only the NRO (and `xmow.toml`) change. It adds a dynamic CPU / GPU boost in the quick menu: below ~27 fps the CPU
-goes up to the chosen ceiling (1224/1428/1581/1785 MHz) and comes back after 3 s without drops; when the GPU is the limit
-it goes up to its ceiling (614 default; 768 = docked clock; 921) and comes back. It works on top of the clock in use
-(stock or a sys-clk/HorizonOC profile). With both OFF it behaves like 0.1.34s.
-
-What it improves over the build without boost (same settings; test 62, different scenes, so an estimate): about half of
-the slow frames (over 40 ms) gone (1428 profile: 9.7 % -> 3.9 %; stock: 17.6 % -> 8.3 %); 1 % low up 11-16 % (1428:
-17.2 -> 19.9 fps; stock: 16.5 -> 18.3 fps), so heavy fights and big effects recover faster; average fps +3-4 % (it was
-already close to 30). Extra heat and battery use only while a boost is active (the CPU boost was on 25-33 % of the time in
-fights on top of a 1428 profile). The build without boost stays available for anyone who prefers the clocks untouched.
-
-Note: the BOOST settings live in the xmow.toml of the boost zip. If you copy only the new XMOW.nro over an older install and keep your old xmow.toml, the CPU BOOST stays OFF (the GPU BOOST is on by default). To get both, use the xmow.toml from the boost zip, or turn CPU BOOST on in the quick menu (UP TO 1785) and save. A full install from the boost zip needs nothing extra.
-
-> **Overclock notice:** the BOOST build raises the CPU and GPU clocks while needed. All ceilings are within the console's
-> own clock tables (1785 MHz CPU = the system's boost clock, 768 MHz GPU = the docked clock), and the clocks are given back
-> when the boost ends and when the game closes. Higher clocks mean more heat and battery use. Use at your own risk: the
-> author is not responsible for any damage. It can be turned off in the menus, or use the build without boost.
+**Install (release v1.0, build 0.1.39: ready NRO + Windows installer, no building, no Python):** the
+[release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0) has `XMOW-nx-v1.0.zip` (NRO, `xmow.toml`, readme)
+and `XMOW-nx-installer-v0.1.34s.zip` (the same installer as 0.1.34s). The game is not included.
 
 1. Extract the installer and run `xmow_setup.exe`. Give it your own Xbox 360 `.iso` (**Uncaged Edition**, no title
    update) or the extracted disc folder, and an output folder. It extracts the game to `switch\XMOW\game_root` and builds
-   the 4 shader files from your disc, checking each one. It takes 30–45 minutes and about 10 GB free; nothing is uploaded.
-2. Copy the `switch` folder from `XMOW-nx-v0.1.34s.zip` and the `switch` folder the installer made to the root of your SD
+   the shader files from your disc, checking each one. It takes 30–45 minutes and about 10 GB free; nothing is uploaded.
+2. Copy the `switch` folder from `XMOW-nx-v1.0.zip` and the `switch` folder the installer made to the root of your SD
    card. Both go to `/switch/XMOW/`.
 3. Open it through an NSP forwarder (or the Homebrew Menu in application mode): it needs the full application memory.
 
-The game follows the console language (English, French, Spanish or Italian; anything else plays in English). Quick menu
-(`+` and `−` together) > LANGUAGE picks another one after a restart.
+Coming from 0.1.34s or the 0.1.35 boost build: game files and shaders are the same, just replace `XMOW.nro` and
+`xmow.toml`. The game follows the console language (English, French, Spanish or Italian; anything else plays in
+English); SETTINGS > LANGUAGE picks another one after a restart.
 
-**This is the final version.** Small fixes only update the repository and the download links; a new build comes only if
-something that improves the game a lot turns up. Coming from 0.1.34f: only `shadercache_dksh_vs.bin` changed (run the new
-installer with `--no-game-root`), plus the new `XMOW.nro` and `xmow.toml`.
+**About "1.0":** from now on updates are mainly fixes for bugs that turn up, or a new build if a big performance gain
+appears. It is not an "official game release" label.
 
-**Smoother gameplay (recommended):** heavy fights are CPU-limited. With sys-clk or HorizonOC, make a profile for this
-game with the **CPU at 1428 MHz, handheld and docked**. At stock clocks, a lower internal resolution (quick menu >
-INTERNAL RESOLUTION) helps. When a new shader compiles, the top left shows `NEW SHADERS: COMPILING`; press START to
-pause until it says DONE if the stutters bother you (quick menu > SHADER NOTICE turns it off).
+**New in 1.0 (build 0.1.39):**
+- Faster CPU code: better recompiler settings plus a build optimized with a real play profile (PGO + LTO). In the tests
+  (same scene, same settings): average 28.9 -> 29.8 fps, worst 1 % of frames 18.5 -> about 21 fps, slow frames (over
+  40 ms) 7.9 % -> 1.5 %; the CPU boost was almost never needed.
+- New menu: `+` or `−` opens it on SETTINGS; `L` / `R` switch tabs (SETTINGS, ACHIEVEMENTS, CONTROLS, GRAPHICS, FRAME
+  PACING, GPU AND CACHE, DEKO RENDERING, AUDIO, PORT FIXES, LOGS AND DIAGNOSTICS); `+` closes and saves automatically.
+  Rows marked `*` apply after a restart. The old `L + R + →` / `L + R + ←` shortcuts are gone.
+- SETTINGS holds what most players need: language, frame rate cap (30, or 60 EXPERIMENTAL), resolutions (handheld and
+  docked, internal and output, dynamic resolution), rumble, Xbox button layout, mute, upscaler, sharpness, shadows,
+  detail, view distance, lighting, fog, FPS counter, the boosts and RESTORE DEFAULTS (press A twice).
+- CPU BOOST and GPU BOOST are now part of the build (they were a separate download), in SETTINGS.
+
+> **Overclock notice:** with CPU BOOST / GPU BOOST on, the port raises the CPU and GPU clocks while the frame rate drops
+> and gives them back afterwards and when the game closes. All ceilings are within the console's own clock tables. Higher
+> clocks mean more heat and battery use. Use at your own risk: the author is not responsible for any damage. Turn both OFF
+> in SETTINGS if you prefer stock clocks.
+
+**Shaders:** the installer builds the 16,457-shader library and the precompiled cache from your disc, so almost
+everything is ready. A few shaders are still compiled on the console the first time an area shows them; they are saved
+to the SD (`/switch/XMOW/cache`), so a short stutter on a first visit goes away on later visits. While it compiles, the
+top left shows `NEW SHADERS: COMPILING n - PRESS START TO WAIT`; press START to pause until it finishes if it bothers
+you. SETTINGS > SHADER COMPILE NOTICE turns the notice off.
+
+**Known issues:** lab tanks: sometimes the glass glows bright white instead of clear (restarting the game fixes it);
+boat section: some bullet tracers fade out close to the gun.
 
 **Reporting bugs:** bugs can show up. Please open an [issue](https://github.com/ramonDias07/XMOW-nx/issues/new/choose):
-note what happened, where and what you did; turn the log on (`L + R + →` > LOGS AND DIAGNOSTICS > PLAY MODE: NO, LOG
-LEVEL: INFO, SAVE TO CONFIG); restart and repeat the problem (`L3 + R3` captures the screen); then attach a `.zip` with
+note what happened, where and what you did; turn the log on (menu > LOGS AND DIAGNOSTICS tab > PLAY MODE: NO, LOG
+LEVEL: INFO, close with `+`); restart and repeat the problem (`L3 + R3` captures the screen); then attach a `.zip` with
 the whole `/switch/XMOW/logs/` folder (including `logs/rex`), your `xmow.toml`, the files from that time in
 `/atmosphere/crash_reports/`, `/atmosphere/fatal_reports/` and `/atmosphere/erpt_reports/`, the picture/video, and say
 handheld or docked and your clock profile. Set PLAY MODE: YES and LOG LEVEL: OFF afterwards.
