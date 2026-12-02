@@ -36,6 +36,8 @@ release). O jogo não vem incluído.
 **Vindo da 0.1.34s ou da 0.1.35 boost:** os arquivos do jogo e os shaders são os mesmos; troque só o `XMOW.nro` e o
 `xmow.toml`.
 
+**Chinês simplificado:** download extra `XMOW-nx-v1.0-chinese.zip` na mesma release (tradução da 3DM; passos no LEIA-ME dele).
+
 O idioma segue o do console, como no Xbox 360 (o disco tem inglês, francês, espanhol e italiano; os outros ficam em
 inglês). SETTINGS > LANGUAGE escolhe outro, depois de reiniciar o jogo.
 
@@ -193,6 +195,8 @@ and `XMOW-nx-installer-v0.1.34s.zip` (the same installer as 0.1.34s). The game i
 Coming from 0.1.34s or the 0.1.35 boost build: game files and shaders are the same, just replace `XMOW.nro` and
 `xmow.toml`. The game follows the console language (English, French, Spanish or Italian; anything else plays in
 English); SETTINGS > LANGUAGE picks another one after a restart.
+
+**Simplified Chinese (简体中文):** extra download `XMOW-nx-v1.0-chinese.zip` in the same release (3DM translation; steps in its LEIA-ME).
 
 **About "1.0":** from now on updates are mainly fixes for bugs that turn up, or a new build if a big performance gain
 appears. It is not an "official game release" label.
