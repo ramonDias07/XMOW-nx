@@ -91,10 +91,10 @@ constexpr const char* kAyudaMeshDetail =
 constexpr SettingChoice kLighting[] = {{"0", "STANDARD"}, {"2", "NONE"}};
 // 0.1.34f (the SDK's language key, xam_user.cpp EffectiveLanguage): the four languages on the disc, or the console's.
 constexpr SettingChoice kLanguage[] = {
-    {"System", "CONSOLE"}, {"English", "ENGLISH"}, {"French", "FRANCAIS"}, {"Spanish", "ESPANOL"}, {"Italian", "ITALIANO"}};
+    {"System", "CONSOLE"}, {"English", "ENGLISH"}, {"French", "FRANCAIS"}, {"Spanish", "ESPANOL"}, {"Italian", "ITALIANO"}, {"Chinese", "CHINESE"}};
 constexpr const char* kAyudaLanguage =
     "CONSOLE = THE SWITCH'S LANGUAGE, LIKE THE XBOX 360 (ENGLISH WHEN THE GAME DOES NOT HAVE IT). THE GAME HAS ENGLISH, "
-    "FRENCH, SPANISH AND ITALIAN. IT IS SAVED WHEN THE MENU CLOSES: THEN RESTART THE GAME.";
+    "FRENCH, SPANISH AND ITALIAN; CHINESE NEEDS CHINESE.DAT NEXT TO THE NRO. IT IS SAVED WHEN THE MENU CLOSES: THEN RESTART THE GAME.";
 // 0.1.29 (xmow_corte_pequenos, codegen patch 4 in InitViews): objects whose bounding sphere looks a few pixels wide.
 constexpr SettingChoice kSmallObjects[] = {{"0", "OFF"}, {"1", "LOW"}, {"2", "HIGH"}};
 constexpr const char* kAyudaSmallObjects =

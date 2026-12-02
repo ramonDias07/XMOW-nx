@@ -28,6 +28,11 @@
 #include <ctime>
 #include <filesystem>
 #include <memory>
+
+namespace xmow_zh {
+void Install(const std::filesystem::path& package);  // xmow_zh.cpp
+void PrepareModule(rex::memory::Memory* memory, const std::filesystem::path& game_root);
+}
 #include <string>
 #include <system_error>
 
@@ -83,6 +88,7 @@ class XmowApp : public rex::ReXApp {
       }
     }
     paths.config_path = package_ / "xmow.toml";
+    xmow_zh::Install(package_);  // zh (01/12): Chinese text from chinese.dat, if the language key asks for it
     {
       // 0.1.34q: the menu saves through xmow.toml.tmp and, where rename cannot overwrite, moves the old file to
       // xmow.toml.old for a moment. If the console went off in that moment, bring the old file back.
@@ -128,6 +134,8 @@ class XmowApp : public rex::ReXApp {
   void OnPreLaunchModule() override {
     // The same file as paths.config_path (OnConfigurePaths). The XDBF catalog is loaded once the module is set.
     gow2::menu::Instalar(package_ / "xmow.toml", runtime() && runtime()->kernel_state() ? &achievements() : nullptr);
+    // zh (01/12): Chinese files ready and the executable's hash check off for them (xmow_zh.cpp).
+    xmow_zh::PrepareModule(runtime() ? runtime()->memory() : nullptr, game_data_root());
     gow2::cpu::Configurar();
     // 0.1.37: the PGO-instrumented build (XMOW_PGO=generate) saves its counts to pgo/ every 2 minutes (nothing otherwise).
     xmow::pgo::Start();

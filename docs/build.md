@@ -31,7 +31,7 @@ Na raiz do repositório:
 python tools/prepare_sdk.py
 ```
 
-O script baixa o `rexglue-sdk-nx` no commit `f961303`, aplica `patches/rexglue-nx.patch` (camada do gears2-nx, patches 0001 a 0050, mais os patches do XMOW 1001 a 1007-1039
+O script baixa o `rexglue-sdk-nx` no commit `f961303`, aplica `patches/rexglue-nx.patch` (camada do gears2-nx, patches 0001 a 0050, mais os patches do XMOW 1001 a 1007-1039 e 1047
 em um só arquivo), roda o `tools/switch_setup.py` do próprio SDK, que busca SPIRV-Cross e uam em commits fixos e monta o
 FFmpeg do Switch, e por fim aplica `patches/uam-xmow.patch` (uma correção no uam, que só existe depois dessa etapa). O resultado fica em `sdk/`.
 
@@ -168,3 +168,26 @@ extra `-D` options to CMake (always with `-Reconfigurar`).
 
 Do not commit the `.gcda` profile (it is tied to the exact generated code and compiler); everything else above is in this
 repository.
+
+## 9. Chinese download (chinese.dat; English)
+
+The Chinese release is the same NRO plus `chinese.dat` next to it. `chinese.dat` holds no game data: it is a list of
+recipes (copy a range of the original file / our bytes) that rebuild six files from the player's own disc: the
+Coalesced text, WGame.xxx with the GFx fontlib grown by the CJK glyphs, the four packages with UE3 texture fonts, and
+Xbox360TOC.txt. On boot, `app/src/xmow_zh.cpp` checks every source and output crc, writes the files to `zh/` next to the
+NRO once (`zh/stamp` keeps the crc of the dat) and SDK patch 1047 (`g_host_path_redirect`) serves them in place of the
+disc files. The menu language CHINESE turns it on.
+
+Build it (Windows, after steps 2 and 3):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/zh/ue3pkg/build.ps1 -LlvmMingw C:\path\llvm-mingw\bin
+pip install fonttools numpy pillow
+powershell -ExecutionPolicy Bypass -File tools/zh/build_dat.ps1 -Strings zh_strings.json `
+  -FontRegular NotoSansSC-Regular.otf -FontBold NotoSansSC-Bold.otf
+```
+
+The result is `out/zh/chinese.dat`. `zh_strings.json` (the Chinese strings keyed by file, section, key and English
+text) is not in the repository because it carries the game's own English text; the fonts are Noto Sans SC (SIL OFL 1.1,
+whose license goes in the download). Note: Coalesced strings that do not fit Latin-1 are written as UTF-16
+little-endian; the engine reads them that way, and big-endian gave empty squares.

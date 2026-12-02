@@ -213,10 +213,10 @@ index f574d2d..edbed67 100644
    }
  };
 diff --git a/include/rex/system/flags.h b/include/rex/system/flags.h
-index 902bffd..6872d58 100644
+index 902bffd..d38ab49 100644
 --- a/include/rex/system/flags.h
 +++ b/include/rex/system/flags.h
-@@ -18,6 +18,14 @@ REXCVAR_DECLARE(bool, log_high_frequency_kernel_calls);
+@@ -18,6 +18,17 @@ REXCVAR_DECLARE(bool, log_high_frequency_kernel_calls);
  REXCVAR_DECLARE(uint32_t, license_mask);
  REXCVAR_DECLARE(uint32_t, user_country);
  REXCVAR_DECLARE(uint32_t, user_language);
@@ -227,6 +227,9 @@ index 902bffd..6872d58 100644
 +// the achievements' strings). The language key: "System" = the console's own language, else English, French, Spanish
 +// or Italian (the four this disc has); empty = user_language. Taken once.
 +uint32_t EffectiveLanguage();
++// XMOW zh (01/12): the language key asks for Chinese text ("Chinese", or "System" on a console set to Chinese).
++// The game itself still runs in English; the app swaps its text and font in (xmow_zh.cpp). Taken once.
++bool ChineseRequested();
 +}  // namespace rex::system
  REXCVAR_DECLARE(bool, kernel_pix);
  REXCVAR_DECLARE(std::string, cl);
@@ -3662,7 +3665,7 @@ index 58e36a4..13eb414 100644
 +REX_EXPORT(__imp__NetDll_getsockname, rex::kernel::xam::NetDll_getsockname_entry)
 +REX_EXPORT(__imp__NetDll_getsockopt, rex::kernel::xam::NetDll_getsockopt_entry)
 diff --git a/src/kernel/xam/xam_user.cpp b/src/kernel/xam/xam_user.cpp
-index 8778066..7791430 100644
+index 8778066..ef122c2 100644
 --- a/src/kernel/xam/xam_user.cpp
 +++ b/src/kernel/xam/xam_user.cpp
 @@ -13,6 +13,9 @@
@@ -3683,7 +3686,7 @@ index 8778066..7791430 100644
  #include <rex/system/kernel_state.h>
  #include <rex/system/xam/user_profile.h>
  #include <rex/system/xenumerator.h>
-@@ -30,6 +34,79 @@
+@@ -30,6 +34,101 @@
  
  REXCVAR_DEFINE_UINT32(user_language, 1, "Kernel", "User's language ID");
  
@@ -3692,7 +3695,7 @@ index 8778066..7791430 100644
 +// language gets English (asking for one the disc does not have would make the game look for files that are not there).
 +REXCVAR_DEFINE_STRING(language, "System", "Kernel",
 +                      "The game's language: System (the console's own language; English when the disc does not have "
-+                      "it), English, French, Spanish or Italian; empty = user_language. Read at start")
++                      "it), English, French, Spanish, Italian or Chinese (needs chinese.dat next to the NRO); empty = user_language. Read at start")
 +    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 +
 +#if REX_PLATFORM_SWITCH
@@ -3710,7 +3713,7 @@ index 8778066..7791430 100644
 +  static const uint32_t language = [] {
 +    // The Xbox 360's language IDs (XLanguage) of the four languages on this disc.
 +    static const std::pair<const char*, uint32_t> kNames[] = {
-+        {"English", 1}, {"French", 4}, {"Spanish", 5}, {"Italian", 6},
++        {"English", 1}, {"French", 4}, {"Spanish", 5}, {"Italian", 6}, {"Chinese", 1},
 +    };
 +    const std::string& name = REXCVAR_GET(language);
 +    if (name.empty())
@@ -3758,12 +3761,34 @@ index 8778066..7791430 100644
 +  }();
 +  return language;
 +}
++
++// XMOW zh: "Chinese" in the key, or "System" with the console set to Simplified or Traditional Chinese.
++bool ChineseRequested() {
++  static const bool chinese = [] {
++    const std::string& name = REXCVAR_GET(language);
++    if (rex::string::compare_case(name.c_str(), "Chinese") == 0) return true;
++    if (rex::string::compare_case(name.c_str(), "System") != 0) return false;
++    bool zh = false;
++#if REX_PLATFORM_SWITCH
++    if (setInitialize() == 0) {
++      uint64_t code = 0;
++      int lang = -1;
++      // SetLanguage: 6 ZHCN, 11 ZHTW, 15 ZHHANS, 16 ZHHANT.
++      if (setGetSystemLanguage(&code) == 0 && setMakeLanguage(code, &lang) == 0)
++        zh = lang == 6 || lang == 11 || lang == 15 || lang == 16;
++      setExit();
++    }
++#endif
++    return zh;
++  }();
++  return chinese;
++}
 +}  // namespace rex::system
 +
  namespace rex {
  namespace kernel {
  namespace xam {
-@@ -658,7 +735,7 @@ u32 XamUserCreateAchievementEnumerator_entry(u32 title_id, u32 user_index, u32 x
+@@ -658,7 +757,7 @@ u32 XamUserCreateAchievementEnumerator_entry(u32 title_id, u32 user_index, u32 x
      const util::XdbfGameData db = ks->title_xdbf();
      if (db.is_valid()) {
        const XLanguage language =
@@ -16094,3 +16119,55 @@ index 8118904..eb06507 100644
    }
  }
  
+diff --git a/include/rex/filesystem/devices/host_path_entry.h b/include/rex/filesystem/devices/host_path_entry.h
+index 4766051..b764840 100644
+--- a/include/rex/filesystem/devices/host_path_entry.h
++++ b/include/rex/filesystem/devices/host_path_entry.h
+@@ -20,6 +20,13 @@ namespace rex::filesystem {
+ 
+ class HostPathDevice;
+ 
++// XMOW zh (01/12): lets the app serve another host file in place of a game file (the Chinese text and font are
++// generated next to the NRO). Called for every file entry as the tree is built; return true and fill *out to swap
++// it. The size of the entry is taken from the new file. nullptr = off.
++using HostPathRedirect = bool (*)(std::string_view guest_path, const std::filesystem::path& host_path,
++                                  std::filesystem::path* out);
++extern HostPathRedirect g_host_path_redirect;
++
+ class HostPathEntry : public Entry {
+  public:
+   HostPathEntry(Device* device, Entry* parent, const std::string_view path,
+diff --git a/src/filesystem/devices/host_path_entry.cpp b/src/filesystem/devices/host_path_entry.cpp
+index 8b903f0..674c25b 100644
+--- a/src/filesystem/devices/host_path_entry.cpp
++++ b/src/filesystem/devices/host_path_entry.cpp
+@@ -22,6 +22,8 @@
+ 
+ namespace rex::filesystem {
+ 
++HostPathRedirect g_host_path_redirect = nullptr;
++
+ HostPathEntry::HostPathEntry(Device* device, Entry* parent, const std::string_view path,
+                              const std::filesystem::path& host_path)
+     : Entry(device, parent, path), host_path_(host_path) {}
+@@ -32,7 +34,19 @@ HostPathEntry* HostPathEntry::Create(Device* device, Entry* parent,
+                                      const std::filesystem::path& full_path,
+                                      rex::filesystem::FileInfo file_info) {
+   auto path = rex::string::utf8_join_guest_paths(parent->path(), rex::path_to_utf8(file_info.name));
+-  auto entry = new HostPathEntry(device, parent, path, full_path);
++  std::filesystem::path real_path = full_path;
++  if (g_host_path_redirect && file_info.type != rex::filesystem::FileInfo::Type::kDirectory) {
++    std::filesystem::path other;
++    if (g_host_path_redirect(path, full_path, &other)) {
++      std::error_code ec;
++      const auto size = std::filesystem::file_size(other, ec);
++      if (!ec) {
++        real_path = other;
++        file_info.total_size = size;
++      }
++    }
++  }
++  auto entry = new HostPathEntry(device, parent, path, real_path);
+ 
+   entry->create_timestamp_ = file_info.create_timestamp;
+   entry->access_timestamp_ = file_info.access_timestamp;

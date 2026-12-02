@@ -63,6 +63,8 @@ add_executable(xmow
     # (xmow_escala_interna, xmow_sombras).
     src/xmow_resolucao_interna.cpp
     src/xmow_bench.cpp
+    # zh (01/12): Chinese text and font rebuilt from chinese.dat (sdk patch 1047 serves them).
+    src/xmow_zh.cpp
     # The shader library reader, shared with the PC tools (shaders/).
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/ds_shader_library.cpp
 )
@@ -93,7 +95,7 @@ else()
 endif()
 
 # The version (NACP and the first lines of the log) and what the build was made from.
-set(XMOW_NRO_VERSION "0.1.39" CACHE STRING "NACP version")
+set(XMOW_NRO_VERSION "1.0zh" CACHE STRING "NACP version")
 set(GOW2_VERSION "${XMOW_NRO_VERSION}")
 # This folder is not a git repository: the build is identified by the SDK base it was made on.
 set(GOW2_COMMIT "sdk-g2.f961303+0001-0050+1001+1002+1003+1004+1005+1006+1007-1039, codegen loteA+loteB+loteC (gerador fork LoS)+lote2 (skip_msr, nv/non-arg locals, elide_lr, fp modeless/lookahead)")
@@ -180,7 +182,7 @@ endif()
 if(REXGLUE_PLATFORM_SWITCH)
     rexglue_switch_add_nro(xmow
         NAME "X-Men Origins: Wolverine"
-        AUTHOR "XMOW-nx / ReXGlue"
+        AUTHOR "Author: Houndbr - Base by VasilkovND - gears2-nx"
         VERSION "${GOW2_VERSION}"
         ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon.jpg")
 endif()
