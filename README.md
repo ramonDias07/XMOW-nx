@@ -11,7 +11,7 @@ partir dos shaders traduzidos do próprio jogo.
 > [Reportar bugs](#reportar-bugs). Correções pequenas só atualizam o repositório e os links; build nova só se surgir algo
 > que melhore muito.
 >
-> **Atualizado em 04/12/2026 (app 1.0.1):** o port também grava `achievements/names.toml` (nomes das conquistas para lojas
+> **Atualizado em 04/12/2026:** o port também grava `achievements/names.toml` (nomes das conquistas para lojas
 > de ports como a [PortZone](https://github.com/JohnUzoka/portzone-nx)). Nada mais mudou: quem já tem a 1.0 só troca o `XMOW.nro`
 > (o mesmo NRO vai nos dois zips, o normal e o chinês).
 
@@ -92,7 +92,7 @@ seguinte, que é o que precisamos para corrigir:
 Versão atual: **1.0** (build 0.1.39) ([release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0), testada no Switch
 físico). Mudanças desde a 0.1.16 em [release-v0.1.34f.md](docs/release-v0.1.34f.md); depois disso, nas notas das
 releases [v0.1.34s](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s) e
-[v1.0](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0). A 1.0.1 (04/12) só acrescenta o
+[v1.0](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0). A atualização de 04/12 só acrescenta o
 `achievements/names.toml` (em `/switch/XMOW/xmow/achievements/`).
 
 | Área | Estado |
@@ -189,7 +189,7 @@ Xbox 360. It uses ReXGlue for static recompilation and the app layer and Deko3D 
 **Install (release v1.0, build 0.1.39: ready NRO + Windows installer, no building, no Python):** the
 [release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0) has `XMOW-nx-v1.0.zip` (NRO, `xmow.toml`, readme)
 and `XMOW-nx-installer-v0.1.34s.zip` (the same installer as 0.1.34s). The game is not included.
-**Updated 4 Dec 2026 (app 1.0.1):** the port also writes `achievements/names.toml` (achievement names for port stores such [PortZone](https://github.com/JohnUzoka/portzone-nx)). Nothing else changed: if you have 1.0, just replace `XMOW.nro` (the same is in both zips, the main one and the Chinese one).
+**Updated 4 Dec 2026:** the port also writes `achievements/names.toml` (achievement names for port stores such [PortZone](https://github.com/JohnUzoka/portzone-nx)). Nothing else changed: if you have 1.0, just replace `XMOW.nro` (the same is in both zips, the main one and the Chinese one).
 
 1. Extract the installer and run `xmow_setup.exe`. Give it your own Xbox 360 `.iso` (**Uncaged Edition**, no title
    update) or the extracted disc folder, and an output folder. It extracts the game to `switch\XMOW\game_root` and builds

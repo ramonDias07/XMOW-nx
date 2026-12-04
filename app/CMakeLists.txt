@@ -95,7 +95,7 @@ else()
 endif()
 
 # The version (NACP and the first lines of the log) and what the build was made from.
-set(XMOW_NRO_VERSION "1.0.1" CACHE STRING "NACP version")
+set(XMOW_NRO_VERSION "1.0" CACHE STRING "NACP version")
 set(GOW2_VERSION "${XMOW_NRO_VERSION}")
 # This folder is not a git repository: the build is identified by the SDK base it was made on.
 set(GOW2_COMMIT "sdk-g2.f961303+0001-0050+1001+1002+1003+1004+1005+1006+1007-1039, codegen loteA+loteB+loteC (gerador fork LoS)+lote2 (skip_msr, nv/non-arg locals, elide_lr, fp modeless/lookahead)")
