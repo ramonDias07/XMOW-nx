@@ -6,14 +6,15 @@ Xbox 360. O ReXGlue recompila o código PowerPC do jogo para ARM64. A camada do 
 partir dos shaders traduzidos do próprio jogo.
 
 > [!NOTE]
-> **Versão 1.0 (build 0.1.39): NRO pronto + instalador para Windows.** Não precisa compilar nem instalar Python. O instalador
+> **Versão 1.1 (build 1.1.0): NRO pronto + instalador novo para Windows.** Não precisa compilar nem instalar Python. O instalador
 > gera os arquivos do jogo e os shaders a partir do seu próprio disco. Veja [Instalar](#instalar) e
 > [Reportar bugs](#reportar-bugs). Correções pequenas só atualizam o repositório e os links; build nova só se surgir algo
 > que melhore muito.
 >
-> **Atualizado em 04/12/2026:** o port também grava `achievements/names.toml` (nomes das conquistas para lojas
-> de ports como a [PortZone](https://github.com/JohnUzoka/portzone-nx)). Nada mais mudou: quem já tem a 1.0 só troca o `XMOW.nro`
-> (o mesmo NRO vai nos dois zips, o normal e o chinês).
+> **Atualizado em 22/12/2026:** novo perfil de jogo (PGO), nevoeiro do laboratório corrigido, 229 variantes de shader a mais
+> no instalador e os boosts de CPU/GPU reagem à carga do processador em vez do fps. O download chinês não inclui mais o NRO:
+> copie o `chinese.dat` ao lado do `XMOW.nro` e escolha CHINESE em SETTINGS. Nada mais mudou: quem já tem a 1.0 troca o `XMOW.nro`
+> e o `xmow.toml` (o mesmo NRO vai nos dois zips, o normal e o chinês).
 
 [Instalar](#instalar) · [Reportar bugs](#reportar-bugs) · [Estado atual](docs/estado.md) · [Como compilar](docs/build.md) · [Capturas](#capturas-no-switch) · [Referências](docs/referencias.md) · [English overview](#english-overview)
 
@@ -57,15 +58,15 @@ Veja de onde veio cada parte e o que é deste port em [Referências](docs/refere
 
 ## Instalar
 
-Baixe da [release v1.0](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0) o `XMOW-nx-v1.0.zip`
-(NRO, `xmow.toml` e LEIA-ME) e o instalador `XMOW-nx-installer-v0.1.34s.zip` (o mesmo da 0.1.34s, também anexado na
+Baixe da [release v1.1](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.1) o `XMOW-nx-v1.1.zip`
+(NRO, `xmow.toml` e LEIA-ME) e o instalador `XMOW-nx-installer-v1.1.zip` (instalador novo, também anexado na
 release). O jogo não vem incluído.
 
 1. Extraia o instalador e rode `xmow_setup.exe` (Windows). Informe o seu `.iso` do disco de Xbox 360 (**Uncaged
    Edition**, sem title update) ou a pasta do disco já extraído, e uma pasta de saída. Ele extrai o jogo para
    `switch\XMOW\game_root` e gera os arquivos de shader a partir do seu disco, conferindo cada um. Leva de 30 a 45
    minutos e precisa de uns 10 GB livres no PC. Nada é enviado para fora.
-2. Copie para a raiz do cartão SD a pasta `switch` do `XMOW-nx-v1.0.zip` e a pasta `switch` que o instalador criou.
+2. Copie para a raiz do cartão SD a pasta `switch` do `XMOW-nx-v1.1.zip` e a pasta `switch` que o instalador criou.
    As duas vão para `/switch/XMOW/`.
 3. Abra por um forwarder NSP (ou pelo Homebrew Menu em modo aplicativo): o port precisa da memória inteira de
    aplicativo.
@@ -73,10 +74,22 @@ release). O jogo não vem incluído.
 **Vindo da 0.1.34s ou da 0.1.35 boost:** os arquivos do jogo e os shaders são os mesmos; troque só o `XMOW.nro` e o
 `xmow.toml`.
 
-**Chinês simplificado:** download extra `XMOW-nx-v1.0-chinese.zip` na mesma release (tradução da 3DM; passos no LEIA-ME dele).
+**Atualizando da v1.0:** substitua o `XMOW.nro` e o `xmow.toml` (o novo `xmow.toml` já traz as novas configurações padrão; para manter as suas, substitua só o `XMOW.nro`).
+
+**Chinês simplificado:** download extra `XMOW-nx-v1.1-chinese.zip` na mesma release (tradução da 3DM; passos no LEIA-ME dele).
 
 O idioma segue o do console, como no Xbox 360 (o disco tem inglês, francês, espanhol e italiano; os outros ficam em
 inglês). SETTINGS > LANGUAGE escolhe outro, depois de reiniciar o jogo.
+
+### Novidades da 1.1 (build 1.1.0)
+
+- **Nevoeiro do laboratório corrigido:** caixas pretas que podiam aparecer na tela vinham do nevoeiro sendo desenhado com dois tamanhos diferentes. O nevoeiro continua como estava.
+- **Novo perfil de jogo (PGO):** de seis sessões de jogo mais longas.
+- **229 variantes de shader a mais no instalador.**
+- **RUMBLE é uma linha só:** OFF ou 25-100 % (padrão 25 %). A aba CONTROLS saiu.
+- **CPU BOOST e GPU BOOST seguem a carga de cada processador, não o fps.** CPU BOOST vai até 1428 MHz por padrão. GPU BOOST fica OFF por padrão.
+- **VIEW DISTANCE fica em 100 % por padrão:** abaixo disso, partes distantes de algumas cenas do laboratório sumiam.
+- **Resolução interna fixa em 960x540 por padrão,** portátil e dock. AUTO (portátil) continua no menu.
 
 ### Novidades da 1.0 (build 0.1.39)
 
@@ -190,15 +203,15 @@ Xbox 360. It uses ReXGlue for static recompilation and the app layer and Deko3D 
 
 **Videos on a physical Switch (0.1.34s):** [gameplay 1](docs/videos/xmow-gameplay-1.mp4), [gameplay 2](docs/videos/xmow-gameplay-2.mp4).
 
-**Install (release v1.0, build 0.1.39: ready NRO + Windows installer, no building, no Python):** the
-[release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0) has `XMOW-nx-v1.0.zip` (NRO, `xmow.toml`, readme)
-and `XMOW-nx-installer-v0.1.34s.zip` (the same installer as 0.1.34s). The game is not included.
-**Updated 4 Dec 2026:** the port also writes `achievements/names.toml` (achievement names for port stores such [PortZone](https://github.com/JohnUzoka/portzone-nx)). Nothing else changed: if you have 1.0, just replace `XMOW.nro` (the same is in both zips, the main one and the Chinese one).
+**Install (release v1.1, build 1.1.0: ready NRO + new Windows installer, no building, no Python):** the
+[release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.1) has `XMOW-nx-v1.1.zip` (NRO, `xmow.toml`, readme)
+and `XMOW-nx-installer-v1.1.zip` (new installer, not the same as 0.1.34s). The game is not included.
+**Updated 22 Dec 2026:** new play profile (PGO), lab fog fix, 229 more shader variants in installer, CPU/GPU boosts react to processor load instead of fps. Chinese download no longer includes NRO: copy `chinese.dat` next to `XMOW.nro` and pick CHINESE in SETTINGS. Nothing else changed: if you have 1.0, just replace `XMOW.nro` and `xmow.toml` (the same NRO is in both zips, the main one and the Chinese one).
 
 1. Extract the installer and run `xmow_setup.exe`. Give it your own Xbox 360 `.iso` (**Uncaged Edition**, no title
    update) or the extracted disc folder, and an output folder. It extracts the game to `switch\XMOW\game_root` and builds
    the shader files from your disc, checking each one. It takes 30–45 minutes and about 10 GB free; nothing is uploaded.
-2. Copy the `switch` folder from `XMOW-nx-v1.0.zip` and the `switch` folder the installer made to the root of your SD
+2. Copy the `switch` folder from `XMOW-nx-v1.1.zip` and the `switch` folder the installer made to the root of your SD
    card. Both go to `/switch/XMOW/`.
 3. Open it through an NSP forwarder (or the Homebrew Menu in application mode): it needs the full application memory.
 
@@ -206,10 +219,21 @@ Coming from 0.1.34s or the 0.1.35 boost build: game files and shaders are the sa
 `xmow.toml`. The game follows the console language (English, French, Spanish or Italian; anything else plays in
 English); SETTINGS > LANGUAGE picks another one after a restart.
 
-**Simplified Chinese (简体中文):** extra download `XMOW-nx-v1.0-chinese.zip` in the same release (3DM translation; steps in its LEIA-ME).
+**Simplified Chinese (简体中文):** extra download `XMOW-nx-v1.1-chinese.zip` in the same release (3DM translation; steps in its LEIA-ME).
+
+**Updating from 1.0:** replace `XMOW.nro` and `xmow.toml` (the new `xmow.toml` has the new defaults; to keep yours, replace only `XMOW.nro`).
 
 **About "1.0":** from now on updates are mainly fixes for bugs that turn up, or a new build if a big performance gain
 appears. It is not an "official game release" label.
+
+**New in 1.1 (build 1.1.0):**
+- **Lab fog fixed:** black boxes that could appear on screen came from fog being drawn with two different sizes. Fog remains as it was.
+- **New play profile (PGO):** from six longer play sessions.
+- **229 more shader variants in installer.**
+- **RUMBLE is a single row:** OFF or 25–100 % (default 25 %). CONTROLS tab removed.
+- **CPU BOOST and GPU BOOST follow processor load, not fps.** CPU BOOST goes up to 1428 MHz by default. GPU BOOST is OFF by default.
+- **VIEW DISTANCE defaults to 100 %:** below that, distant parts of some lab scenes disappeared.
+- **Internal resolution fixed at 960x540 by default,** handheld and docked. AUTO (handheld) stays in menu.
 
 **New in 1.0 (build 0.1.39):**
 - Faster CPU code: better recompiler settings plus a build optimized with a real play profile (PGO + LTO). In the tests
