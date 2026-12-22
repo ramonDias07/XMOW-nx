@@ -559,7 +559,7 @@ int wmain(int argc, wchar_t** argv) {
     if (!cripto::Aes128Dec::SelfTest()) Erro("AES self test failed");
     const int jobs = o.jobs > 0 ? o.jobs : JobsAuto(1.0);
     const int jobs_uam = o.jobs > 0 ? o.jobs : JobsUam();
-    Log("xmow_setup 0.3 (XMOW 0.1.34s): %d parallel processes (%d for the uam stages), output %s", jobs, jobs_uam, U8(o.out).c_str());
+    Log("xmow_setup 0.4 (XMOW 1.1.0): %d parallel processes (%d for the uam stages), output %s", jobs, jobs_uam, U8(o.out).c_str());
     const auto man = CarregarManifesto(data / "manifesto.tsv");
     const auto esperado = CarregarManifesto(data / "esperado.tsv");
     std::vector<std::string> nomes;

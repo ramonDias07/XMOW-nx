@@ -87,6 +87,7 @@ namespace rex::ui {
 void FijarResolucionContador(uint32_t ancho, uint32_t alto);
 }
 namespace rex::x360 {
+extern std::atomic<int32_t> g_xmow_porcentaje_escena;  // sdk-g2 dibujos.cpp (15/12 fog box)
 extern std::atomic<uint64_t> g_xmow_gpu_ocupada_ns;  // sdk-g2 destinos.cpp (xmow 1039): GPU busy ns since start
 }
 bool XmowMapaDeJogo();  // below
@@ -118,7 +119,7 @@ REXCVAR_DEFINE_INT32(xmow_escala_interna, 75, "XMOW",
 // 0.1.34r: the dock profile's internal resolution, used while the console is docked (EnBaseEfectiva, the same check as
 // the menu and the window's output size). xmow_escala_interna is then the handheld profile. Same values, live: a dock
 // change while playing is applied by the per-frame check below.
-REXCVAR_DEFINE_INT32(xmow_dock_escala_interna, 100, "XMOW",
+REXCVAR_DEFINE_INT32(xmow_dock_escala_interna, 75, "XMOW",
                      "DOCKED internal resolution in percent of 1280x720 (UE3 ScreenPercentage; same values as "
                      "xmow_escala_interna: 100/85/75/67/50). Used only while docked; handheld uses xmow_escala_interna. "
                      "Live: applied at the start of the next game frame, also when the console is docked or undocked")
@@ -658,7 +659,8 @@ void Aplicar(uint8_t* base, uint32_t datos) {
     g_principal_aplicado = true;
     g_principal_porcentaje = nuevo;
     g_escala_aplicada.store(pedido, std::memory_order_release);
-    rex::ui::FijarResolucionContador(uint32_t(1280 * (nuevo * 0.01f)), uint32_t(720 * (nuevo * 0.01f)));  // 0.1.29
+    rex::x360::g_xmow_porcentaje_escena.store(int32_t(nuevo + 0.5f), std::memory_order_relaxed);
+  rex::ui::FijarResolucionContador(uint32_t(1280 * (nuevo * 0.01f)), uint32_t(720 * (nuevo * 0.01f)));  // 0.1.29
     g_sombras_aplicadas.store(modo, std::memory_order_release);
     g_detalle_aplicado.store(detalle, std::memory_order_release);
   }
@@ -980,6 +982,7 @@ void AlInicioDelCuadro(PPCContext& ctx, uint8_t* base) {
               antes, nuevo, escala_aplicada, pedido, int(1280 * (nuevo * 0.01f)), int(720 * (nuevo * 0.01f)),
               REX_LOAD_U32(datos + kUpscaleScreenPercentage), REX_LOAD_U32(kBloqueoEscala));
   g_escala_aplicada.store(pedido, std::memory_order_release);
+  rex::x360::g_xmow_porcentaje_escena.store(int32_t(nuevo + 0.5f), std::memory_order_relaxed);
   rex::ui::FijarResolucionContador(uint32_t(1280 * (nuevo * 0.01f)), uint32_t(720 * (nuevo * 0.01f)));  // 0.1.29
 }
 }  // namespace

@@ -34,7 +34,8 @@ constexpr SettingChoice kIoCache[] = {{"0", "OFF"}, {"32", "32MB"}, {"64", "64MB
 constexpr SettingChoice kAudioQueue[] = {{"6", "6"}, {"8", "8"}, {"10", "10"}, {"12", "12"}, {"14", "14"}, {"16", "16"}};
 // 0.1.34q (xmow_espera_multipla_aviso, SDK threading_posix.cpp WaitMultiple): the audio thread's wait on its semaphores.
 constexpr SettingChoice kAudioWait[] = {{"true", "SIGNALED"}, {"false", "POLLING"}};
-constexpr SettingChoice kRumble[] = {{"0.25", "25%"}, {"0.5", "50%"}, {"0.75", "75%"}, {"1", "100%"}};
+// 1.0.2: one row, as the common menu (OFF = input_vibracion false; gow2_menu.cpp ValorOpcion / CambiarOpcion).
+constexpr SettingChoice kRumble[] = {{"0", "OFF"}, {"25", "25%"}, {"50", "50%"}, {"75", "75%"}, {"100", "100%"}};
 // xmow_vblank_hz: 60 = the video mode's refresh (the game locks to 30 fps), 120 = the game can reach 60 fps.
 constexpr SettingChoice kFrameRate[] = {{"60", "30 FPS"}, {"120", "60 FPS (EXPERIMENTAL)"}};
 constexpr SettingChoice kAudioFrames[] = {{"4", "4"}, {"8", "8"}, {"16", "16"}, {"32", "32"}};
@@ -58,19 +59,20 @@ constexpr SettingChoice kInternalScale[] = {
 // 0.1.35 (xmow_cpu_mhz, xmow_cpu_clock.cpp, live): the CPU rate set with clkrst; 0 = the system's own.
 constexpr SettingChoice kCpuMhz[] = {
     {"0", "OFF"}, {"1224", "UP TO 1224"}, {"1428", "UP TO 1428"}, {"1581", "UP TO 1581"}, {"1785", "UP TO 1785"}};
-// 0.1.35c: the value is a CEILING; the CPU goes up to it only while the frame rate is low.
+// 0.1.35c: the value is a CEILING. 1.0.2: it follows the CPU load (the ports' common rule), not the frame rate.
 constexpr const char* kAyudaCpuMhz =
-    "WHEN THE FRAME RATE DROPS BELOW ABOUT 27 FPS THE CPU GOES UP TO THIS CLOCK AND COMES BACK BY ITSELF AFTER 3 S (MORE HEAT "
-    "AND BATTERY ONLY WHILE IT IS NEEDED). OFF = THE PORT NEVER TOUCHES THE CPU CLOCK. IF SYS-CLK OR HORIZONOC ALREADY SETS A "
-    "CLOCK FOR THIS GAME, LEAVE IT OFF.";
+    "WHEN THE BUSIEST CPU CORE STAYS AT 90% LOAD FOR 1 S THE CPU GOES UP TO THIS CLOCK; EVERY 3 S IT CHECKS AGAIN AND COMES "
+    "BACK WHEN THE NORMAL CLOCK WOULD BE ENOUGH (MORE HEAT AND BATTERY ONLY WHILE IT IS NEEDED). OFF = THE PORT NEVER TOUCHES "
+    "THE CPU CLOCK. IF SYS-CLK OR HORIZONOC ALREADY SETS A CLOCK FOR THIS GAME, LEAVE IT OFF.";
 // 0.1.35e (xmow_gpu_boost_teto, xmow_cpu_clock.cpp, live): the GPU boost ceiling; 0 = off.
-constexpr SettingChoice kGpuTeto[] = {{"0", "OFF"}, {"614", "UP TO 614"}, {"768", "UP TO 768"}, {"921", "UP TO 921"}};
+constexpr SettingChoice kGpuTeto[] = {{"0", "OFF"}, {"614", "UP TO 614"}, {"768", "UP TO 768"}};  // 1.0.2: 921 out (common rule)
 constexpr const char* kAyudaGpuTeto =
-    "WHEN THE FRAME RATE DROPS AND THE GPU IS THE LIMIT (THE WATERFALL, BIG EFFECTS) THE GPU GOES UP TO THIS CLOCK AND COMES "
-    "BACK BY ITSELF AFTER 3 S. 614 BY DEFAULT IN HANDHELD; 768 IS THE DOCKED CLOCK; 921 MORE HEAT AND BATTERY. DOCKED IT ONLY "
+    "WHEN THE GPU STAYS AT 99% LOAD FOR 1 S (THE WATERFALL, BIG EFFECTS) THE GPU GOES UP TO THIS CLOCK; EVERY 3 S IT CHECKS "
+    "AGAIN AND COMES BACK WHEN THE NORMAL CLOCK WOULD BE ENOUGH. 614 BY DEFAULT IN HANDHELD; 768 IS THE DOCKED CLOCK. DOCKED IT ONLY "
     "ACTS ABOVE THE DOCKED CLOCK. OFF = THE PORT KEEPS THE GPU WHERE IT IS.";
 // 0.1.34r (xmow_ampliador, SDK destinos.cpp, live): the output pass's upscaler; xmow_nitidez: the CAS sharpness.
-constexpr SettingChoice kUpscaler[] = {{"0", "OFF"}, {"1", "LINEAR"}, {"2", "CAS"}, {"3", "FSR1"}};
+// xmow 1050: the lp2-nx menu's options (OFF / BILINEAR / BICUBIC / CAS / FSR1 = EASU + RCAS).
+constexpr SettingChoice kUpscaler[] = {{"0", "OFF"}, {"1", "BILINEAR"}, {"2", "BICUBIC"}, {"3", "CAS"}, {"4", "FSR1"}};
 constexpr SettingChoice kSharpness[] = {{"0", "0%"}, {"25", "25%"}, {"50", "50%"}, {"75", "75%"}, {"100", "100%"}};
 // xmow_sombras (xmow_resolucao_interna.cpp, applies at the next start): 0 = the game's shadows, 1 = reduced, 2 = no dynamic shadows.
 constexpr SettingChoice kShadows[] = {{"0", "ALL"}, {"1", "REDUCED"}, {"2", "OFF"}};
@@ -131,7 +133,7 @@ struct ValorFabrica {
 };
 constexpr ValorFabrica kFabrica[] = {
     {"xmow_corte_pequenos", "0"},
-    {"xmow_distancia_corte", "75"},
+    {"xmow_distancia_corte", "100"},
     {"xmow_iluminacao", "0"},
     {"xmow_escala_interna", "100"},
     {"xmow_sombras", "0"},
@@ -153,7 +155,7 @@ constexpr ValorFabrica kFabrica[] = {
     {"switch_contador_fps", "false"},
     {"switch_atajo_contador_fps", "true"},
     {"xmow_dk_resolve_unico", "true"},
-    {"xmow_ampliador", "0"},
+    {"xmow_ampliador", "0"}, {"input_vibracion", "false"}, {"input_vibracion_fuerza", "100"}, {"xmow_cpu_mhz", "1785"}, {"xmow_gpu_boost_teto", "614"}, {"xmow_dock_escala_interna", "100"}, {"xmow_escala_auto", "false"},
 };
 
 // Choice lists of the TESTS tab (0.1.34i, gow2_gpu.cpp EsAditivoDeEscena: the scene pass's additive draws).
@@ -176,7 +178,8 @@ constexpr AdvancedOption kMainOptions[] = {
      "ONE SWITCH FOR BOTH MODES (HANDHELD AND DOCKED). ON THE LEVELS, WHEN THE GPU ALONE HOLDS THE FRAME RATE UNDER 30, "
      "THE INTERNAL RESOLUTION GOES ONE STEP BELOW THE ONE CHOSEN (100 TO 85, 85 TO 75, 75 TO 67) AND COMES BACK WHEN THERE "
      "IS ROOM. NOTHING AT 67 OR LOWER. SOFTER IMAGE AT THE PEAKS. OFF BY DEFAULT."},
-    {"RUMBLE", "input_vibracion", "CONTROLLER VIBRATION. OFF SENDS NONE. THE STRENGTH IS ON THE CONTROLS TAB."},
+    {"RUMBLE", "input_vibracion_fuerza", "CONTROLLER VIBRATION: OFF SENDS NONE, 25% TO 100% SCALES THE GAME'S RUMBLE.",
+     kRumble},
     {"XBOX BUTTON LAYOUT", "input_xbox_layout",
      "FACE BUTTONS BY POSITION, AS ON AN XBOX 360 PAD: THE BOTTOM BUTTON IS A. OFF: BY LETTER (THE SWITCH'S A IS A). TURN "
      "ON IF BUTTONS FEEL SWAPPED."},
@@ -345,7 +348,7 @@ constexpr AdvancedOption kRenderOptions[] = {
      "WAITS UNTIL THE DEPTH TARGET IS USED BEFORE CLEARING IT. SAVES WORK WHEN IT IS NEVER DRAWN."},
     // -- submission and barriers --
     {"PARTIAL COMMAND SUBMISSION", "nfsmw_dk_envio_parcial",
-     "DRAW CALLS PER PARTIAL SUBMISSION TO THE GPU. SMALLER LETS THE GPU START EARLIER, 256 IS BALANCED.",
+     "DRAW CALLS PER PARTIAL SUBMISSION TO THE GPU. SMALLER LETS THE GPU START EARLIER, OFF IS THE DEFAULT.",
      kPartialSubmit},
     {"FIRST SUBMIT AFTER", "nfsmw_dk_envio_parcial_primero",
      "DRAWS BEFORE THE FIRST PARTIAL SUBMISSION TO THE GPU AFTER A SWAP, SO THE GPU STARTS SOONER. OFF = AS BEFORE. "
@@ -424,11 +427,7 @@ constexpr AdvancedOption kAudioOptions[] = {
      kAudioWait},
 };
 
-// ---- CONTROLS (SDK) ----
-// 0.1.39: RUMBLE and XBOX BUTTON LAYOUT moved to SETTINGS (kMainOptions).
-constexpr AdvancedOption kControlOptions[] = {
-    {"RUMBLE STRENGTH", "input_vibracion_fuerza", "SCALES THE GAME'S RUMBLE. THE SWITCH MOTORS FEEL STRONGER.", kRumble},
-};
+// ---- CONTROLS (SDK) ---- 1.0.2: no tab; RUMBLE (one row) and XBOX BUTTON LAYOUT are on SETTINGS.
 
 // ---- PORT FIXES (this port: xmow_game_patches.cpp and gow2_gpu.cpp) ----
 constexpr AdvancedOption kFixOptions[] = {
@@ -499,7 +498,25 @@ constexpr AdvancedOption kLogOptions[] = {
 // ---- TESTS (0.1.38: only with xmow_bench.toml beside the NRO). CPU EXPERIMENTS (0.1.34g, xmow_cpu34g.cpp: the game's
 // main thread) and GPU EXPERIMENTS (0.1.34i, gow2_gpu.cpp EsAditivoDeEscena: the scene pass's additive draws) merged ----
 // ---- TESTS options ----
+// XMOW 14/12 (shadow boxes, SDK xmow_diag_sombra, live): pieces applied at every shadow projection.
+constexpr SettingChoice kDiagSombra[] = {{"0", "OFF"},          {"1", "BARRIER"},     {"2", "REBIND"},
+                                         {"3", "BARRIER+REBIND"}, {"4", "NO TEX REUSE"}, {"7", "ALL THREE"},
+                                         {"8", "SKIP PROJECTION"}};
+// XMOW 14/12 (SDK xmow_diag_saltar_ps, live): test M showed the box stays with PS 12264 skipped; the other candidates of
+// the shadow pass of the trace (778 alpha-blended with a 256x256 map, 8305 the half-res cube, 8672 its downsample, 2292
+// the shadow-map depth).
+// PS 778 everywhere stops the frames (test N): only with the VS of the trace's shadow pass (VS * 100000 + PS).
+constexpr SettingChoice kDiagSaltarPs[] = {{"0", "OFF"},          {"445300778", "VS 4453 PS 778"}, {"1048200778", "VS 10482 PS 778"},
+                                           {"8305", "PS 8305"},   {"8672", "PS 8672"},             {"2292", "PS 2292"},
+                                           {"12264", "PS 12264"}};
 constexpr AdvancedOption kTestOptions[] = {
+    {"SHADOW BOX DIAG", "xmow_diag_sombra",
+     "DIAGNOSIS OF THE DARK SHADOW BOXES. BARRIER, REBIND AND NO TEX REUSE CHANGE HOW EACH SHADOW PROJECTION IS DRAWN; "
+     "SKIP PROJECTION DRAWS NO DYNAMIC SHADOW. OFF BY DEFAULT. APPLIES AT ONCE.",
+     kDiagSombra},
+    {"SHADOW BOX SKIP PS", "xmow_diag_saltar_ps",
+     "DIAGNOSIS OF THE DARK SHADOW BOXES: EVERY DRAW OF THIS PIXEL SHADER IS SKIPPED. OFF BY DEFAULT. APPLIES AT ONCE.",
+     kDiagSaltarPs},
     {"PARTICLES HALF RATE", "xmow_particulas_meia_taxa",
      "EXPERIMENTAL. ON THE LEVELS EACH PARTICLE EFFECT UPDATES EVERY OTHER FRAME WITH TWICE THE TIME: LESS MAIN THREAD "
      "WORK IN FIGHTS, SMOKE AND SPARKS MOVE IN STEPS OF TWO FRAMES. A NEW OR RESTARTED EFFECT ALWAYS UPDATES AT ONCE. OFF "
@@ -556,7 +573,6 @@ constexpr AdvancedCategory kCategories[] = {
     {"DEKO RENDERING", "DEKO3D RENDERER INTERNALS: COMPRESSION, RESOLVES AND SWAP, CLEARS, COMMAND SUBMISSION AND BARRIERS, "
      "GEOMETRY, TEXTURES AND SHADERS.", kRenderOptions},
     {"AUDIO", "SOUND OUTPUT, BUFFERING AND DECODING.", kAudioOptions},
-    {"CONTROLS", "RUMBLE STRENGTH. RUMBLE ON/OFF AND THE BUTTON LAYOUT ARE ON SETTINGS.", kControlOptions},
     {"PORT FIXES",
      "WOLVERINE FIXES OF THIS PORT: TILING PATCH, DEPTH PREPASSES, OCCLUSION AND SKIPPED SHADERS. CHANGE THEM ONLY TO "
      "TEST.",

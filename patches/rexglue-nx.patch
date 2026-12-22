@@ -1,3 +1,21 @@
+diff --git a/include/rex/filesystem/devices/host_path_entry.h b/include/rex/filesystem/devices/host_path_entry.h
+index 4766051..b764840 100644
+--- a/include/rex/filesystem/devices/host_path_entry.h
++++ b/include/rex/filesystem/devices/host_path_entry.h
+@@ -20,6 +20,13 @@ namespace rex::filesystem {
+ 
+ class HostPathDevice;
+ 
++// XMOW zh (01/12): lets the app serve another host file in place of a game file (the Chinese text and font are
++// generated next to the NRO). Called for every file entry as the tree is built; return true and fill *out to swap
++// it. The size of the entry is taken from the new file. nullptr = off.
++using HostPathRedirect = bool (*)(std::string_view guest_path, const std::filesystem::path& host_path,
++                                  std::filesystem::path* out);
++extern HostPathRedirect g_host_path_redirect;
++
+ class HostPathEntry : public Entry {
+  public:
+   HostPathEntry(Device* device, Entry* parent, const std::string_view path,
 diff --git a/include/rex/filesystem/devices/host_path_file.h b/include/rex/filesystem/devices/host_path_file.h
 index 5a6120e..8b80479 100644
 --- a/include/rex/filesystem/devices/host_path_file.h
@@ -591,10 +609,10 @@ index d703d34..fce5af2 100644
    }
 diff --git a/include/rex/ui/superposicion.h b/include/rex/ui/superposicion.h
 new file mode 100644
-index 0000000..17a77f3
+index 0000000..b755b47
 --- /dev/null
 +++ b/include/rex/ui/superposicion.h
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,72 @@
 +// A few lines of text the deko3d presenter paints over the guest output (a game's options menu), centered in a black
 +// box with the FPS counter's dot font: no ImGui and no UI drawer, so presentation stays on the game's thread (a UI
 +// drawer moves every paint to the UI thread; Dead Space 3's screen went black that way). Upper-case letters, digits,
@@ -658,6 +676,13 @@ index 0000000..17a77f3
 +// decode.
 +// `lado_maximo` (build 0.1.50, default 32) is the size it is reduced to: ask for 96 for an icon drawn over 6 lines.
 +IconoCompartido DecodificarIcono(uint32_t id, const uint8_t* datos, size_t tamano, uint32_t lado_maximo = 32);
++
++// XMOW 1048 (12/12, from gears2-nx 0035): the menu panel in Lost Planet 3's look. An RGBA8 picture (straight alpha),
++// `ancho` x `alto` pixels, laid at (x, y) of the screen and alpha-blended over everything else. Empty rgba clears it.
++// `ms` > 0: it clears itself after that many milliseconds (the achievement toast). Drawn above the old overlay.
++void FijarPainel(std::vector<uint8_t> rgba, uint32_t ancho, uint32_t alto, int32_t x, int32_t y, uint32_t ms = 0);
++// The size of the screen the panel is laid out on (the last presented frame). False before the first frame.
++bool TamanoPantalla(uint32_t& ancho, uint32_t& alto);
 +
 +}  // namespace rex::ui
 diff --git a/include/rex/ui/switch_apm.h b/include/rex/ui/switch_apm.h
@@ -808,7 +833,7 @@ index 1c5fe45..2700a3a 100644
  };
  
 diff --git a/include/rex/x360/deko/render.h b/include/rex/x360/deko/render.h
-index 4cffec3..16a2861 100644
+index 4cffec3..28df876 100644
 --- a/include/rex/x360/deko/render.h
 +++ b/include/rex/x360/deko/render.h
 @@ -24,13 +24,19 @@
@@ -1506,7 +1531,7 @@ index 4cffec3..16a2861 100644
    uint32_t SamplerDe(const uint32_t* f, bool puntual);
    uint32_t VaciaDe(uint16_t tipo_shader) const;
    bool LeerNivel(uint64_t direccion, bool mosaico, uint32_t pitch_bloques, uint64_t fila_bytes, const FormatoDk& tf,
-@@ -415,6 +923,59 @@ class RenderDk final : public DestinosNativos {
+@@ -415,25 +923,117 @@ class RenderDk final : public DestinosNativos {
  
    // Work slots and frames
    uint64_t trabajo_ = 0;
@@ -1566,8 +1591,9 @@ index 4cffec3..16a2861 100644
    uint64_t fotograma_ = 1;
    uint64_t serie_imagenes_ = 0;
  
-@@ -422,18 +983,56 @@ class RenderDk final : public DestinosNativos {
+   // Render targets, resolved textures
    std::unordered_map<uint64_t, ImagenDk> destinos_;
++  uint64_t borrados_alias_pitch_ = 0;  // xmow 1.0.7: xmow_dk_borrado_alias_pitch clears
    std::unordered_map<uint64_t, ImagenDk> profundidades_;
    std::unordered_map<uint32_t, Resuelta> resueltas_;
 +  // The other sizes resolved to the same address, kept instead of destroyed. Dead Space 2 resolves 1280x360 and
@@ -1623,7 +1649,7 @@ index 4cffec3..16a2861 100644
    // nfsmw_nativo_saltar_borrados_repetidos: per image (its serie), the last clear value while nothing has been
    // drawn since (the global draw count then).
    struct EstadoBorrado {
-@@ -470,7 +1069,9 @@ class RenderDk final : public DestinosNativos {
+@@ -470,7 +1070,9 @@ class RenderDk final : public DestinosNativos {
    std::vector<uint32_t> descriptores_libres_;
    std::vector<std::vector<uint32_t>> descriptores_por_liberar_;  // per work slot
    uint32_t siguiente_descriptor_ = 8;
@@ -1634,7 +1660,7 @@ index 4cffec3..16a2861 100644
    uint32_t siguiente_sampler_ = 1;
    std::array<ImagenDk, 3> vacias_;
    std::vector<uint8_t> temporal_;  // untiled texture levels before they go to the upload ring
-@@ -481,6 +1082,10 @@ class RenderDk final : public DestinosNativos {
+@@ -481,6 +1083,10 @@ class RenderDk final : public DestinosNativos {
      uint64_t valido_hasta = 0;
      uint64_t generacion = 0;
      uint32_t ranura = 0, sampler = 0, ancho = 0, alto = 0;
@@ -1645,7 +1671,7 @@ index 4cffec3..16a2861 100644
    };
    std::array<CacheFetch, 512> cache_fetch_{};
    uint64_t generacion_texturas_ = 1;  // goes up when a resolved texture appears or changes size
-@@ -501,19 +1106,69 @@ class RenderDk final : public DestinosNativos {
+@@ -501,19 +1107,69 @@ class RenderDk final : public DestinosNativos {
    };
    std::unordered_map<ClaveCargado, std::unique_ptr<DkShader>, HashCargado> cargados_;  // nullptr: failed
    deko::CacheDksh cache_;
@@ -1715,7 +1741,7 @@ index 4cffec3..16a2861 100644
    DkShader fs_vacio_{};
    bool fs_vacio_valido_ = false;
  
-@@ -522,6 +1177,18 @@ class RenderDk final : public DestinosNativos {
+@@ -522,6 +1178,18 @@ class RenderDk final : public DestinosNativos {
    const EntradaShader* entrada_vs_ = nullptr;
    uint64_t entrada_generacion_ = UINT64_MAX;
    const EntradaVerticesDk* entrada_actual_ = nullptr;
@@ -1734,7 +1760,7 @@ index 4cffec3..16a2861 100644
  
    // What the draw path has emitted in the current command list
    struct Grabado {
-@@ -548,6 +1215,18 @@ class RenderDk final : public DestinosNativos {
+@@ -548,6 +1216,18 @@ class RenderDk final : public DestinosNativos {
      std::array<DkResHandle, 32> texturas{};
      uint32_t n_texturas = 0;
      DkGpuAddr ubo[3] = {};
@@ -1753,7 +1779,7 @@ index 4cffec3..16a2861 100644
    } g_;
    // The deferred sky: its whole state as the draw left it in g_, and what g_ does not hold.
    struct CieloDk {
-@@ -613,6 +1292,7 @@ class RenderDk final : public DestinosNativos {
+@@ -613,6 +1293,7 @@ class RenderDk final : public DestinosNativos {
    struct TexturasPrevias {
      const EntradaShader* ps = nullptr;
      uint64_t trabajo = UINT64_MAX, generacion = 0, valido_hasta = 0;
@@ -1761,7 +1787,7 @@ index 4cffec3..16a2861 100644
      bool toca_coches = false;
      uint32_t dir_coches = 0;
      std::array<uint32_t, 96> fetch{};
-@@ -652,10 +1332,14 @@ class RenderDk final : public DestinosNativos {
+@@ -652,10 +1333,14 @@ class RenderDk final : public DestinosNativos {
    uint64_t bloques_trabajo_ = UINT64_MAX;
    DkGpuAddr bloque_vs_ = 0, bloque_ps_ = 0, bloque_compartidas_ = 0;
    std::array<uint32_t, 1024> sombra_vs_{};  // 256 registers
@@ -1777,17 +1803,22 @@ index 4cffec3..16a2861 100644
    uint64_t registros_empujados_ = 0, empujes_ = 0, informe_registros_empujados_ = 0, informe_empujes_ = 0;
    static constexpr uint32_t kPalabrasCompartidas = 124;  // 31 float4: what the deko3d library declares
    uint32_t compartidas_previas_[kPalabrasCompartidas] = {};
-@@ -666,8 +1350,17 @@ class RenderDk final : public DestinosNativos {
+@@ -666,8 +1351,22 @@ class RenderDk final : public DestinosNativos {
    // Output: the guest output pass and the game's gamma ramp
    DkShader vs_salida_{};
    bool vs_salida_valido_ = false;
 -  std::array<std::unique_ptr<DkShader>, 8> rampas_{};  // by variant: exact, grading, FXAA
 -  std::array<bool, 8> rampas_intentadas_{};
-+  std::array<std::unique_ptr<DkShader>, 32> rampas_{};  // by variant: exact, grading, FXAA, upscaler (bits 3-4; 0.1.34r)
-+  std::array<bool, 32> rampas_intentadas_{};
++  // by variant: exact, grading, FXAA, upscaler (bits 3-5; 0.1.34r, 3 bits since xmow 1050), upscale only (bit 6)
++  std::array<std::unique_ptr<DkShader>, 128> rampas_{};
++  std::array<bool, 128> rampas_intentadas_{};
 +  // 0.1.34r (xmow_ampliador): the upscaler of this Swap, set by Presentar before the output pass (PintarSalida):
-+  // 0 none, 1 linear, 2 CAS, 3 FSR1 EASU; and the last combination logged (UINT64_MAX = none yet).
++  // xmow 1050 (the lp2-nx menu): 0 none, 1 bilinear, 2 bicubic, 3 CAS, 4 FSR1 (EASU + RCAS); and the last combination
++  // logged (UINT64_MAX = none yet).
 +  uint32_t ampliador_plan_ = 0;
++  // xmow 1050: FSR1's intermediate image (EASU's output at the output's size, RCAS's input), made at the first FSR1
++  // frame and kept while the size stays.
++  ImagenDk fsr_intermedia_;
 +  // 0.1.34r: the upscaler paints guest outputs larger than the guest's. The largest one (in pixels) the presenter has
 +  // allocated so far (its blocks are kept when a smaller image is laid out again), and whether the memory for a larger
 +  // one was not there (or its creation failed): then the upscaler stays off for the session.
@@ -1797,7 +1828,7 @@ index 4cffec3..16a2861 100644
    std::array<std::array<uint16_t, 3>, 256> rampa_juego_{};
    std::array<float, 256 * 4 + 8> rampa_valores_{};
    ImagenDk rampa_tabla_;     // the ramp as a 256x1 RGBA32F texture (kFsRampa)
-@@ -703,4 +1396,8 @@ class RenderDk final : public DestinosNativos {
+@@ -703,4 +1402,8 @@ class RenderDk final : public DestinosNativos {
  std::unique_ptr<DestinosNativos> CrearDestinosDeko3d(deko::ProveedorDeko3d* proveedor, rex::memory::Memory* memoria,
                                                      rex::x360::RenderHooks& hooks);  // default in nfsmw_dk_destinos.h
  
@@ -2155,7 +2186,7 @@ index 34cd4ed..72f2deb 100644
      size_t cur = begin;
      while (cur < end) {
 diff --git a/src/core/logging.cpp b/src/core/logging.cpp
-index 2097fed..4ac5eb0 100644
+index 2097fed..9d442d9 100644
 --- a/src/core/logging.cpp
 +++ b/src/core/logging.cpp
 @@ -10,10 +10,14 @@
@@ -2187,15 +2218,6 @@ index 2097fed..4ac5eb0 100644
                        "Global log level: trace, debug, info, warn, error, critical, off")
      .allowed({"trace", "debug", "info", "warn", "error", "critical", "off"});
  
-@@ -101,7 +110,7 @@ REXCVAR_DEFINE_INT32(log_max_files, 20, "Log", "Max number of rotated log files
-  *      call blocks. See docs/platform-notes.md (Threads).
-  * ================================================================================================
-  */
--REXCVAR_DEFINE_BOOL(log_async, false, "Log",
-+REXCVAR_DEFINE_BOOL(log_async, true, "Log",
-                     "Escribir el log desde un hilo aparte (el hilo que llama solo encola). Quita los "
-                     "tirones del volcado periodico; false pierde los ultimos mensajes si hay cuelgue")
-     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 @@ -110,6 +119,37 @@ REXCVAR_DEFINE_INT32(log_async_cola, 8192, "Log", "Mensajes que caben en la cola
      .range(256, 65536)
      .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -2725,6 +2747,40 @@ index 9743cbc..57dbdcc 100644
  }
  
  int RexSwitchResumeThread(pthread_t thread) {
+diff --git a/src/filesystem/devices/host_path_entry.cpp b/src/filesystem/devices/host_path_entry.cpp
+index 8b903f0..674c25b 100644
+--- a/src/filesystem/devices/host_path_entry.cpp
++++ b/src/filesystem/devices/host_path_entry.cpp
+@@ -22,6 +22,8 @@
+ 
+ namespace rex::filesystem {
+ 
++HostPathRedirect g_host_path_redirect = nullptr;
++
+ HostPathEntry::HostPathEntry(Device* device, Entry* parent, const std::string_view path,
+                              const std::filesystem::path& host_path)
+     : Entry(device, parent, path), host_path_(host_path) {}
+@@ -32,7 +34,19 @@ HostPathEntry* HostPathEntry::Create(Device* device, Entry* parent,
+                                      const std::filesystem::path& full_path,
+                                      rex::filesystem::FileInfo file_info) {
+   auto path = rex::string::utf8_join_guest_paths(parent->path(), rex::path_to_utf8(file_info.name));
+-  auto entry = new HostPathEntry(device, parent, path, full_path);
++  std::filesystem::path real_path = full_path;
++  if (g_host_path_redirect && file_info.type != rex::filesystem::FileInfo::Type::kDirectory) {
++    std::filesystem::path other;
++    if (g_host_path_redirect(path, full_path, &other)) {
++      std::error_code ec;
++      const auto size = std::filesystem::file_size(other, ec);
++      if (!ec) {
++        real_path = other;
++        file_info.total_size = size;
++      }
++    }
++  }
++  auto entry = new HostPathEntry(device, parent, path, real_path);
+ 
+   entry->create_timestamp_ = file_info.create_timestamp;
+   entry->access_timestamp_ = file_info.access_timestamp;
 diff --git a/src/filesystem/devices/host_path_file.cpp b/src/filesystem/devices/host_path_file.cpp
 index 15e12ce..40eff8f 100644
 --- a/src/filesystem/devices/host_path_file.cpp
@@ -3327,6 +3383,42 @@ index 15e12ce..40eff8f 100644
  
    if (file_handle_->SetLength(length)) {
      return X_STATUS_SUCCESS;
+diff --git a/src/input/input_system.cpp b/src/input/input_system.cpp
+index 79f0aa1..aea6d0a 100644
+--- a/src/input/input_system.cpp
++++ b/src/input/input_system.cpp
+@@ -38,9 +38,12 @@ REXCVAR_DEFINE_STRING(input_backend, "sdl", "Input", "Input backend: sdl, xinput
+ #endif
+ 
+ REXCVAR_DEFINE_BOOL(guide_button, false, "Input", "Enable guide button pass-through");
+-REXCVAR_DEFINE_BOOL(input_vibracion, false, "Input",
+-                    "Vibracion del mando (desactivada por defecto: a los mandos solo llega "
++REXCVAR_DEFINE_BOOL(input_vibracion, true, "Input",
++                    "Vibracion del mando (false: a los mandos solo llega "
+                     "vibracion cero). true = la vibracion del juego");
++REXCVAR_DEFINE_INT32(input_vibracion_fuerza, 25, "Input",
++                     "Rumble strength in percent (0-100): scales both motors of the game's vibration. "
++                     "0 = no vibration. Only used while input_vibracion is true");
+ namespace rex::input {
+ 
+ namespace {
+@@ -303,8 +306,15 @@ X_RESULT InputSystem::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration
+   // input_vibracion = false: the game still sees its call serviced, but the controllers only
+   // receive zero vibration.
+   X_INPUT_VIBRATION sin_vibracion{};
+-  if (!REXCVAR_GET(input_vibracion)) {
++  // input_vibracion_fuerza: a scaled local copy, the game's own struct is never written.
++  X_INPUT_VIBRATION escalada{};
++  const int32_t fuerza = REXCVAR_GET(input_vibracion_fuerza);
++  if (!REXCVAR_GET(input_vibracion) || fuerza <= 0) {
+     vibration = &sin_vibracion;
++  } else if (fuerza < 100 && vibration) {
++    escalada.left_motor_speed = uint16_t(uint32_t(uint16_t(vibration->left_motor_speed)) * uint32_t(fuerza) / 100u);
++    escalada.right_motor_speed = uint16_t(uint32_t(uint16_t(vibration->right_motor_speed)) * uint32_t(fuerza) / 100u);
++    vibration = &escalada;
+   }
+   for (DeviceId id : ids) {
+     auto* driver = DriverForDevice(id);
 diff --git a/src/input/switch/switch_input_driver.cpp b/src/input/switch/switch_input_driver.cpp
 index ccf5e2a..133a683 100644
 --- a/src/input/switch/switch_input_driver.cpp
@@ -5546,7 +5638,7 @@ index dba3808..625f30b 100644
  
  void Presentacion::Destruir() {
 diff --git a/src/ui/deko3d/presentador.cpp b/src/ui/deko3d/presentador.cpp
-index cdf084b..d6278ea 100644
+index cdf084b..0b2bf8d 100644
 --- a/src/ui/deko3d/presentador.cpp
 +++ b/src/ui/deko3d/presentador.cpp
 @@ -2,17 +2,60 @@
@@ -5624,7 +5716,7 @@ index cdf084b..d6278ea 100644
  // Dear ImGui's vertices: position in the drawer's coordinate space (y down), texture coordinate, RGBA8 color.
  constexpr char kVsUi[] = R"(#version 460
  layout(std140, binding = 0) uniform Proyeccion { vec4 escala_desplazamiento; } p;
-@@ -120,6 +170,373 @@ class ContextoUIDeko3d final : public rex::ui::UIDrawContext {
+@@ -120,6 +170,389 @@ class ContextoUIDeko3d final : public rex::ui::UIDrawContext {
    DkImage& destino;
  };
  
@@ -5753,6 +5845,22 @@ index cdf084b..d6278ea 100644
 +  static Superposicion s;
 +  return s;
 +}
++
++// XMOW 1048 (12/12, from gears2-nx 0035): the menu panel (rex/ui/superposicion.h FijarPainel) and the swapchain size it
++// is laid out for.
++struct Painel {
++  std::mutex candado;
++  std::vector<uint8_t> rgba;
++  uint32_t ancho = 0, alto = 0;
++  int32_t x = 0, y = 0;
++  uint64_t version = 0;
++  std::chrono::steady_clock::time_point vence{};  // the toast's end (time_point{} = until replaced)
++};
++Painel& ElPainel() {
++  static Painel p;
++  return p;
++}
++std::atomic<uint32_t> g_pantalla_ancho{0}, g_pantalla_alto{0};
 +
 +// Upper case, digits and a little punctuation; the counter's glyphs for what they share.
 +const uint8_t* GlifoMenu(char c) {
@@ -5998,7 +6106,7 @@ index cdf084b..d6278ea 100644
  // ---- The presenter
  
  class PresentadorDeko3d final : public Presenter {
-@@ -135,6 +552,10 @@ class PresentadorDeko3d final : public Presenter {
+@@ -135,6 +568,14 @@ class PresentadorDeko3d final : public Presenter {
      }
      cadena_.Destruir();
      proveedor_.dispositivo().EsperarInactiva();
@@ -6006,16 +6114,26 @@ index cdf084b..d6278ea 100644
 +    contador_memoria_ = nullptr;
 +    proveedor_.dispositivo().DestruirBloque(menu_memoria_);
 +    menu_memoria_ = nullptr;
++    if (painel_memoria_) {
++      proveedor_.dispositivo().DestruirBloque(painel_memoria_);
++      painel_memoria_ = nullptr;
++    }
      for (ImagenSalida& s : salidas_) {
        proveedor_.dispositivo().DestruirBloque(s.memoria);
        s.memoria = nullptr;
-@@ -149,18 +570,62 @@ class PresentadorDeko3d final : public Presenter {
+@@ -145,22 +586,67 @@ class PresentadorDeko3d final : public Presenter {
+   bool Inicializar() {
+     ConfigNucleo config;
+     config.ranuras = 3;
+-    config.mb_subida = 1;
++    // XMOW 1048: 8 MB per slot so a whole menu panel (1080p docked: about 6.7 MB) fits one upload.
++    config.mb_subida = 8;
      config.kb_comandos = 256;
      config.mb_codigo = 1;
      config.mb_trozo_imagenes = 1;
 -    config.descriptores_imagen = kGuestOutputMailboxSize;
 -    config.descriptores_sampler = 1;
-+    config.descriptores_imagen = kGuestOutputMailboxSize + 2;  // + the FPS counter's and the overlay's
++    config.descriptores_imagen = kGuestOutputMailboxSize + 3;  // + the FPS counter's, the overlay's and the panel's
 +    config.descriptores_sampler = 2;                          // linear (the output) and nearest (the counter)
      config.kb_consultas = 4;
      nucleo_.Crear(proveedor_.dispositivo(), config);
@@ -6074,7 +6192,7 @@ index cdf084b..d6278ea 100644
      nucleo_.TerminarTrabajo();
      return InitializeCommonSurfaceIndependent();
    }
-@@ -218,6 +683,9 @@ class PresentadorDeko3d final : public Presenter {
+@@ -218,6 +704,9 @@ class PresentadorDeko3d final : public Presenter {
      consumidor.unlock();
      dkMemBlockFlushCpuCache(captura_bloque_, 0, bytes);  // and before the CPU reads it
      const uint32_t* texeles = static_cast<const uint32_t*>(dkMemBlockGetCpuAddr(captura_bloque_));
@@ -6084,7 +6202,7 @@ index cdf084b..d6278ea 100644
      image_out.width = ancho;
      image_out.height = alto;
      image_out.stride = size_t(ancho) * 4;
-@@ -243,11 +711,71 @@ class PresentadorDeko3d final : public Presenter {
+@@ -243,11 +732,71 @@ class PresentadorDeko3d final : public Presenter {
        return SurfacePaintConnectResult::kFailureSurfaceUnusable;
      }
      NWindow* ventana = static_cast<rex::ui::ViNWindowSurface&>(superficie).window();
@@ -6157,7 +6275,7 @@ index cdf084b..d6278ea 100644
      cadena_.Crear(proveedor_.dispositivo(), ancho, alto, 0, ventana);
      REXLOG_INFO("[deko3d] presentador: cadena de {}x{} en la ventana del sistema", ancho, alto);
      return SurfacePaintConnectResult::kSuccess;
-@@ -255,18 +783,21 @@ class PresentadorDeko3d final : public Presenter {
+@@ -255,18 +804,21 @@ class PresentadorDeko3d final : public Presenter {
  
    void DisconnectPaintingFromSurfaceFromUIThreadImpl() override { cadena_.Destruir(); }
  
@@ -6185,7 +6303,7 @@ index cdf084b..d6278ea 100644
        DkImageLayoutMaker m;
        dkImageLayoutMakerDefaults(&m, d.dispositivo());
        m.flags = DkImageFlags_UsageRender | DkImageFlags_HwCompression;
-@@ -276,10 +807,42 @@ class PresentadorDeko3d final : public Presenter {
+@@ -276,10 +828,42 @@ class PresentadorDeko3d final : public Presenter {
        ArreglarTamanoDeTesela(m, alto);
        DkImageLayout disposicion;
        dkImageLayoutInitialize(&disposicion, &m);
@@ -6232,7 +6350,7 @@ index cdf084b..d6278ea 100644
        dkImageInitialize(&s.imagen, &disposicion, s.memoria, 0);
        s.ancho = ancho;
        s.alto = alto;
-@@ -293,12 +856,34 @@ class PresentadorDeko3d final : public Presenter {
+@@ -293,12 +877,37 @@ class PresentadorDeko3d final : public Presenter {
      if (!cadena_.creada()) {
        return PaintResult::kNotPresentedConnectionOutdated;
      }
@@ -6264,10 +6382,13 @@ index cdf084b..d6278ea 100644
 +      contador = contador_con_texto_;
 +    }
 +    const bool menu = menu_memoria_ && ActualizarMenu(c);
++    g_pantalla_ancho.store(ancho, std::memory_order_relaxed);
++    g_pantalla_alto.store(alto, std::memory_order_relaxed);
++    const bool painel = fs_alfa_ok_ && ActualizarPainel(c);
      DkImageView vista;
      dkImageViewDefaults(&vista, &cadena_.Imagen(imagen));
      dkCmdBufBindRenderTarget(c, &vista, nullptr);
-@@ -353,19 +938,344 @@ class PresentadorDeko3d final : public Presenter {
+@@ -353,19 +962,447 @@ class PresentadorDeko3d final : public Presenter {
          }
        }
      }
@@ -6276,6 +6397,9 @@ index cdf084b..d6278ea 100644
 +    }
 +    if (menu) {
 +      PintarMenu(c, ancho, alto);
++    }
++    if (painel) {
++      PintarPainel(c, ancho, alto);
 +    }
      nucleo_.TerminarTrabajo();
  
@@ -6583,6 +6707,106 @@ index cdf084b..d6278ea 100644
 +    dkCmdBufDraw(c, DkPrimitive_TriangleStrip, 4, 1, 0, 0);
 +  }
 +
++  // XMOW 1048: the menu panel. Its image is (re)made at the panel's size (the GPU is idled first); the texels go in
++  // through the upload ring when the panel changed. False = none to paint.
++  bool ActualizarPainel(DkCmdBuf c) {
++    Painel& p = ElPainel();
++    std::vector<uint8_t> rgba;
++    uint32_t w = 0, h = 0;
++    {
++      std::lock_guard<std::mutex> cerrojo(p.candado);
++      if (p.rgba.empty()) return false;
++      if (p.vence != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() >= p.vence) {
++        p.rgba.clear();
++        p.vence = {};
++        ++p.version;
++        return false;
++      }
++      painel_x_ = p.x;
++      painel_y_ = p.y;
++      if (p.version == painel_version_) return painel_escrito_;
++      rgba = p.rgba;
++      w = p.ancho;
++      h = p.alto;
++      painel_version_ = p.version;
++    }
++    const uint32_t bytes = w * h * 4;
++    if (!w || !h || rgba.size() < bytes) return false;
++    uint32_t invalidar = DkInvalidateFlags_Image;
++    if (!painel_memoria_ || w != painel_ancho_ || h != painel_alto_) {
++      Dispositivo& d = proveedor_.dispositivo();
++      if (painel_memoria_) {
++        d.EsperarInactiva();
++        d.DestruirBloque(painel_memoria_);
++        painel_memoria_ = nullptr;
++      }
++      painel_escrito_ = false;
++      DkImageLayoutMaker m;
++      dkImageLayoutMakerDefaults(&m, d.dispositivo());
++      m.format = DkImageFormat_RGBA8_Unorm;
++      m.dimensions[0] = w;
++      m.dimensions[1] = h;
++      DkImageLayout disposicion;
++      dkImageLayoutInitialize(&disposicion, &m);
++      painel_memoria_ = d.CrearBloque(uint32_t(dkImageLayoutGetSize(&disposicion)),
++                                      DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, "painel do menu");
++      if (!painel_memoria_) return false;
++      dkImageInitialize(&painel_imagen_, &disposicion, painel_memoria_, 0);
++      DkImageView v;
++      dkImageViewDefaults(&v, &painel_imagen_);
++      DkImageDescriptor descriptor;
++      dkImageDescriptorInitialize(&descriptor, &v, false, false);
++      dkCmdBufPushData(c, nucleo_.DescriptoresImagen() + (kGuestOutputMailboxSize + 2) * sizeof(descriptor),
++                       &descriptor, sizeof(descriptor));
++      invalidar |= DkInvalidateFlags_Descriptors;
++      painel_ancho_ = w;
++      painel_alto_ = h;
++    }
++    const Subida subida = nucleo_.Reservar(bytes, 256);
++    if (!subida) {
++      painel_version_ = 0;  // try again next frame
++      if (invalidar & DkInvalidateFlags_Descriptors) dkCmdBufBarrier(c, DkBarrier_Full, invalidar);
++      return painel_escrito_;
++    }
++    std::memcpy(subida.cpu, rgba.data(), bytes);
++    DkImageView v;
++    dkImageViewDefaults(&v, &painel_imagen_);
++    const DkCopyBuf origen = {subida.gpu, 0, 0};
++    const DkImageRect rect = {0, 0, 0, w, h, 1};
++    dkCmdBufCopyBufferToImage(c, &origen, &v, &rect, 0);
++    dkCmdBufBarrier(c, DkBarrier_Full, invalidar);
++    painel_escrito_ = true;
++    return true;
++  }
++
++  // The panel where the menu laid it out, its alpha blended over what was painted.
++  void PintarPainel(DkCmdBuf c, uint32_t ancho, uint32_t alto) {
++    const float x0 = float(painel_x_) / float(ancho) * 2 - 1;
++    const float y0 = 1 - float(painel_y_) / float(alto) * 2;
++    const float x1 = float(painel_x_ + int32_t(painel_ancho_)) / float(ancho) * 2 - 1;
++    const float y1 = 1 - float(painel_y_ + int32_t(painel_alto_)) / float(alto) * 2;
++    const float datos[8] = {x0, y0, x1, y1, 0, 0, 1, 1};
++    const Subida ubo = nucleo_.Reservar(sizeof(datos), DK_UNIFORM_BUF_ALIGNMENT);
++    if (!ubo) return;
++    std::memcpy(ubo.cpu, datos, sizeof(datos));
++    EstadoSinProfundidad(c, true);
++    dkCmdBufBindVtxAttribState(c, nullptr, 0);
++    dkCmdBufBindVtxBufferState(c, nullptr, 0);
++    const DkShader* par[] = {&vs_, &fs_alfa_};
++    dkCmdBufBindShaders(c, DkStageFlag_GraphicsMask, par, 2);
++    dkCmdBufBindUniformBuffer(c, DkStage_Vertex, 0, ubo.gpu, sizeof(datos));
++    const DkResHandle h = dkMakeTextureHandle(kGuestOutputMailboxSize + 2, 1);  // its image, the nearest sampler
++    dkCmdBufBindTextures(c, DkStage_Fragment, 0, &h, 1);
++    dkCmdBufDraw(c, DkPrimitive_TriangleStrip, 4, 1, 0, 0);
++  }
++
++  DkMemBlock painel_memoria_ = nullptr;
++  DkImage painel_imagen_{};
++  uint32_t painel_ancho_ = 0, painel_alto_ = 0;
++  int32_t painel_x_ = 0, painel_y_ = 0;
++  uint64_t painel_version_ = 0;
++  bool painel_escrito_ = false;
++
 +  DkMemBlock menu_memoria_ = nullptr;
 +  DkImage menu_imagen_{};
 +  uint64_t menu_version_ = 0;
@@ -6612,7 +6836,7 @@ index cdf084b..d6278ea 100644
      DkImage imagen{};
      uint32_t ancho = 0, alto = 0;
      uint64_t version = 0;
-@@ -375,8 +1285,15 @@ class PresentadorDeko3d final : public Presenter {
+@@ -375,8 +1412,15 @@ class PresentadorDeko3d final : public Presenter {
    ProveedorDeko3d& proveedor_;
    Nucleo nucleo_;  // the painting thread's
    Presentacion cadena_;
@@ -6628,7 +6852,7 @@ index cdf084b..d6278ea 100644
    uint64_t trabajo_ = 0;
    std::array<ImagenSalida, kGuestOutputMailboxSize> salidas_{};
    uint64_t siguiente_version_ = 1;
-@@ -613,6 +1530,7 @@ std::unique_ptr<ProveedorDeko3d> ProveedorDeko3d::Crear() {
+@@ -613,6 +1657,7 @@ std::unique_ptr<ProveedorDeko3d> ProveedorDeko3d::Crear() {
    // The core's lines (device, memory blocks, uam, errors) into the game's log, logs/nfsmw_NNN.log next to the NRO.
    // A deko3d failure ends the process: the core flushes before every creation and before Fatal.
    FijarRegistro([](const char* linea) { REXLOG_INFO("{}", linea); }, [] { rex::FlushLogging(); });
@@ -6636,7 +6860,7 @@ index cdf084b..d6278ea 100644
    std::unique_ptr<ProveedorDeko3d> p(new ProveedorDeko3d());
    p->dispositivo_.Crear(true);
    p->compilador_ = std::make_unique<Compilador>();
-@@ -644,3 +1562,94 @@ std::unique_ptr<rex::ui::ImmediateDrawer> ProveedorDeko3d::CreateImmediateDrawer
+@@ -644,3 +1689,114 @@ std::unique_ptr<rex::ui::ImmediateDrawer> ProveedorDeko3d::CreateImmediateDrawer
  }
  
  }  // namespace rex::deko3d
@@ -6730,6 +6954,26 @@ index cdf084b..d6278ea 100644
 +}
 +
 +void AvisarSuperposicion(std::vector<std::string> lineas) { AvisarSuperposicionConIcono(std::move(lineas), {}); }
++
++void FijarPainel(std::vector<uint8_t> rgba, uint32_t ancho, uint32_t alto, int32_t x, int32_t y, uint32_t ms) {
++  auto& p = rex::deko3d::ElPainel();
++  std::lock_guard<std::mutex> cerrojo(p.candado);
++  if (rgba.empty() && p.rgba.empty()) return;
++  p.rgba = std::move(rgba);
++  p.ancho = ancho;
++  p.alto = alto;
++  p.x = x;
++  p.y = y;
++  p.vence = ms && !p.rgba.empty() ? std::chrono::steady_clock::now() + std::chrono::milliseconds(ms)
++                                  : std::chrono::steady_clock::time_point{};
++  ++p.version;
++}
++
++bool TamanoPantalla(uint32_t& ancho, uint32_t& alto) {
++  ancho = rex::deko3d::g_pantalla_ancho.load(std::memory_order_relaxed);
++  alto = rex::deko3d::g_pantalla_alto.load(std::memory_order_relaxed);
++  return ancho && alto;
++}
 +}  // namespace rex::ui
 diff --git a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
 index d1b2a1c..73742e6 100644
@@ -8052,7 +8296,7 @@ index 7755dc3..53206d3 100644
          impl_->sobremesa_efectivo_visto = true;
          impl_->sobremesa_efectivo = sobremesa;
 diff --git a/src/x360/deko/destinos.cpp b/src/x360/deko/destinos.cpp
-index dcd46c7..c6c4f35 100644
+index dcd46c7..ebfe99c 100644
 --- a/src/x360/deko/destinos.cpp
 +++ b/src/x360/deko/destinos.cpp
 @@ -4,18 +4,27 @@
@@ -8143,7 +8387,7 @@ index dcd46c7..c6c4f35 100644
  REXCVAR_DEFINE_BOOL(nfsmw_dk_perfil_barrera, true, "NFSMW",
                      "deko3d: en el fotograma medido, el primer dibujo de cada pase se mide despues de que la GPU acabe "
                      "todo lo anterior (una barrera completa), para no contarle trabajo ajeno (copias, borrados, esperas)");
-@@ -110,21 +147,233 @@ REXCVAR_DEFINE_INT32(nfsmw_dk_geometria_mb, 64, "NFSMW",
+@@ -110,21 +147,246 @@ REXCVAR_DEFINE_INT32(nfsmw_dk_geometria_mb, 64, "NFSMW",
                       "sin copiarlo ni convertirlo. 0 = apagado, todo al anillo como antes")
      .range(0, 256)
      .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -8178,6 +8422,16 @@ index dcd46c7..c6c4f35 100644
 +                     "every texture it samples (ps_sN files), and the Swap that ends the dump dumps the front buffer "
 +                     "it presents (frontal). 6971 = the final composite. 0 = only the front buffer");
 +// xmow 1031 (pesquisa-cor-teste32.md items 3-5 and HELICOPTERO-opus.md F2/F3).
++REXCVAR_DEFINE_INT32(xmow_diag_sombra, 0, "XMOW",
++                     "XMOW 14/12 shadow boxes diagnosis (live), at every shadow projection (PS 12264), bits: 1 = full "
++                     "barrier with image/shader/descriptor invalidation before it, 2 = forget the recorded state and "
++                     "bind the pass again, 4 = no texture reuse (previous draw or per-fetch cache), 8 = skip it");
++REXCVAR_DEFINE_BOOL(xmow_dk_borrado_alias_pitch, true, "XMOW",
++                    "deko3d: a color clear also clears the other color images at the same EDRAM base under another "
++                    "pitch, over the rows its samples cover (the console clears EDRAM tiles, the renderer keeps one image "
++                    "per base, format and pitch). XMOW 1.0.7: the shadow boxes (PS 8305 adds into 658 pitch 640 after a "
++                    "clear of 658 at pitch 320 4x MSAA, so the old sums stayed there)");
++REXCVAR_DEFINE_INT32(xmow_diag_saltar_ps, 0, "XMOW", "XMOW 14/12 shadow boxes diagnosis (live): every draw of this pixel shader number is skipped (0 = none); VS * 100000 + PS = only the draws of that pair");
 +REXCVAR_DEFINE_STRING(xmow_dk_volcado_ps_lista, "6971,7594,4152,3578,10097", "XMOW",
 +                      "deko3d: in a frame dump (L3+R3), the first draw of each of these pixel shaders (dslib numbers, "
 +                      "comma separated) dumps every texture it samples (ps<N>_sK files, also as raw .bin), as "
@@ -8319,14 +8573,17 @@ index dcd46c7..c6c4f35 100644
 +// 1 = linear (painted at the swapchain's size, bilinear), 2 = CAS (painted at the swapchain's size, also when it is the
 +// same size as the source: a pure sharpener), 3 = FSR1 EASU (only when the output is larger than the source; otherwise CAS
 +// when xmow_nitidez > 0, else off). With FXAA on the upscaler stays off (the FXAA pass keeps the resample). Live.
-+REXCVAR_DEFINE_INT32(xmow_ampliador, 3, "XMOW",
-+                     "Output upscaler: 0 = off (exactly the previous path), 1 = linear (smooth resize at the output "
-+                     "size), 2 = CAS (sharpens, also at the same size), 3 = FSR1 EASU (edge-aware, only when the output "
-+                     "is larger than 1280x720; otherwise CAS when xmow_nitidez > 0, else off). Off with FXAA on. Live")
-+    .range(0, 3);
++// xmow 1050 (the lp2-nx menu: OFF / BILINEAR / BICUBIC / CAS / FSR1): 2 = bicubic (Catmull-Rom, 5 bilinear taps),
++// 3 = CAS (FidelityFX CAS's resize path, as lp2-nx), 4 = FSR1 = EASU into an intermediate image, then RCAS (0.2 stops).
++REXCVAR_DEFINE_INT32(xmow_ampliador, 4, "XMOW",
++                     "Output upscaler: 0 = off (exactly the previous path), 1 = bilinear (smooth resize at the output "
++                     "size), 2 = bicubic (Catmull-Rom), 3 = CAS (sharpens, also at the same size), 4 = FSR1 EASU + RCAS "
++                     "(edge-aware, only when the output is larger than 1280x720; otherwise CAS when xmow_nitidez > 0, "
++                     "else off). Off with FXAA on. Live")
++    .range(0, 4);
 +REXCVAR_DEFINE_INT32(xmow_nitidez, 50, "XMOW",
-+                     "Sharpness of the CAS upscaler (xmow_ampliador 2, and 3 when it falls back to CAS), 0..100: 0 makes "
-+                     "CAS a plain linear resize. Live")
++                     "Sharpness of the CAS upscaler (xmow_ampliador 3, and 4 when it falls back to CAS), 0..100: 0 makes "
++                     "CAS a plain resize. Live")
 +    .range(0, 100);
 +REXCVAR_DECLARE(bool, xmow_dk_identidad_texturas);  // xmow 1023 (texturas.cpp)
 +REXCVAR_DECLARE(int32_t, xmow_dk_identidad_periodo);     // xmow 1024 (texturas.cpp)
@@ -8377,7 +8634,7 @@ index dcd46c7..c6c4f35 100644
  
  namespace {
  
-@@ -140,8 +389,16 @@ constexpr uint32_t kBytesLecturaRanura = 256u << 10;
+@@ -140,8 +402,16 @@ constexpr uint32_t kBytesLecturaRanura = 256u << 10;
  constexpr uint32_t kLadoSombras = 1600;
  constexpr uint64_t kSombraMinimoCiclos = 300;
  // GPU timestamps per work slot (16 bytes each in the core's report block) and the end-of-work category.
@@ -8395,46 +8652,132 @@ index dcd46c7..c6c4f35 100644
  
  // With 4-byte texels, DesplazamientoMosaico2D(x, y, pitch, 2) is
  // (((x >> 5) + (y >> 5) * (pitch aligned to 32 >> 5)) << 12) + table[(y & 31) * 32 + (x & 31)]:
-@@ -230,15 +487,145 @@ vec3 Fxaa(vec2 uv) {
+@@ -230,15 +500,235 @@ vec3 Fxaa(vec2 uv) {
    return (luma_b < luma_min || luma_b > luma_max) ? rgb_a : rgb_b;
  }
  
 +// 0.1.34r (xmow_ampliador), from Budokai 3's output pass. inverso.xy = 1 / the output's pixels in the source's UV space,
 +// inverso.zw = one source texel, desplazamiento.zw = the picture rectangle in source texels (UPSCALER variants only),
 +// efectos.z = the sharpness 0..1 (xmow_nitidez).
++#if UPSCALER != 0
++// A texel of the picture rectangle (rampa.desplazamiento.zw texels), not of the texture: the rows under the picture hold
++// whatever was there before.
++vec3 TexelRect(ivec2 p) {
++  return texelFetch(origen, clamp(p, ivec2(0), rampa.desplazamiento.zw - ivec2(1)), 0).rgb;
++}
++#endif
 +#if UPSCALER == 1
-+// CAS (FidelityFX Contrast Adaptive Sharpening) on the bilinear resample: the cross of the pixel one source texel away
-+// (rampa.inverso.zw), the sharpening of the weights from the local contrast. Also valid at the same size (EXACTA): the
-+// bilinear taps then land on texel centers, so it is a pure sharpener.
-+vec3 CasTap(vec2 uv) {
-+  // Clamped to the picture rectangle (rampa.desplazamiento.zw texels), not the texture: the rows under the picture hold
-+  // whatever was there before.
++// xmow 1050: CAS as lp2-nx's ui_upscale_cas_ps.hlsl (the same lines): AMD FidelityFX Contrast Adaptive Sharpening with
++// resize, a plain-float port of CasFilter()'s scaling path (green coefficients, exact rcp/sqrt) from ffx_cas.h (MIT,
++// (c) 2019-2020 Advanced Micro Devices). efectos.z = the sharpness 0..1. Also valid at the same size.
++float Min5(float a, float b, float c, float d, float e) { return min(min(min(a, b), min(c, d)), e); }
++float Max5(float a, float b, float c, float d, float e) { return max(max(max(a, b), max(c, d)), e); }
++vec3 Cas(ivec2 pixel) {
++  vec2 razon = rampa.inverso.xy / rampa.inverso.zw;  // source texels per output pixel
++  vec2 pp = (vec2(uvec2(pixel)) + 0.5) * razon - 0.5;
++  vec2 fp = floor(pp);
++  pp -= fp;
++  ivec2 sp = ivec2(fp);
++  //  a b c d
++  //  e f g h
++  //  i j k l
++  //  m n o p
++  vec3 b = TexelRect(sp + ivec2(0, -1)), c = TexelRect(sp + ivec2(1, -1));
++  vec3 e = TexelRect(sp + ivec2(-1, 0)), f = TexelRect(sp), g = TexelRect(sp + ivec2(1, 0)), h = TexelRect(sp + ivec2(2, 0));
++  vec3 i = TexelRect(sp + ivec2(-1, 1)), j = TexelRect(sp + ivec2(0, 1)), k = TexelRect(sp + ivec2(1, 1)), l = TexelRect(sp + ivec2(2, 1));
++  vec3 n = TexelRect(sp + ivec2(0, 2)), o = TexelRect(sp + ivec2(1, 2));
++  // Green only (CAS's fast path: one set of weights for the three channels).
++  float mnf = Min5(b.g, e.g, f.g, g.g, j.g), mxf = Max5(b.g, e.g, f.g, g.g, j.g);
++  float mng = Min5(c.g, f.g, g.g, h.g, k.g), mxg = Max5(c.g, f.g, g.g, h.g, k.g);
++  float mnj = Min5(f.g, i.g, j.g, k.g, n.g), mxj = Max5(f.g, i.g, j.g, k.g, n.g);
++  float mnk = Min5(g.g, j.g, k.g, l.g, o.g), mxk = Max5(g.g, j.g, k.g, l.g, o.g);
++  float ampf = sqrt(clamp(min(mnf, 1.0 - mxf) / max(mxf, 1.0e-5), 0.0, 1.0));
++  float ampg = sqrt(clamp(min(mng, 1.0 - mxg) / max(mxg, 1.0e-5), 0.0, 1.0));
++  float ampj = sqrt(clamp(min(mnj, 1.0 - mxj) / max(mxj, 1.0e-5), 0.0, 1.0));
++  float ampk = sqrt(clamp(min(mnk, 1.0 - mxk) / max(mxk, 1.0e-5), 0.0, 1.0));
++  float peak = -1.0 / mix(8.0, 5.0, clamp(rampa.efectos.z, 0.0, 1.0));
++  float wf = ampf * peak, wg = ampg * peak, wj = ampj * peak, wk = ampk * peak;
++  float thinB = 1.0 / 32.0;
++  float s = (1.0 - pp.x) * (1.0 - pp.y) / (thinB + (mxf - mnf));
++  float t = pp.x * (1.0 - pp.y) / (thinB + (mxg - mng));
++  float u = (1.0 - pp.x) * pp.y / (thinB + (mxj - mnj));
++  float v = pp.x * pp.y / (thinB + (mxk - mnk));
++  float qbe = wf * s, qch = wg * t;
++  float qf = wg * t + wj * u + s, qg = wf * s + wk * v + t;
++  float qj = wf * s + wk * v + u, qk = wg * t + wj * u + v;
++  float qin = wj * u, qlo = wk * v;
++  float rcpW = 1.0 / (2.0 * qbe + 2.0 * qch + 2.0 * qin + 2.0 * qlo + qf + qg + qj + qk);
++  vec3 pix = (b * qbe + e * qbe + c * qch + h * qch + i * qin + n * qin + l * qlo + o * qlo + f * qf + g * qg +
++              j * qj + k * qk) * rcpW;
++  return clamp(pix, 0.0, 1.0);
++}
++#endif
++#if UPSCALER == 3
++// xmow 1050: bicubic as lp2-nx's ui_upscale_bicubic_ps.hlsl: Catmull-Rom in 5 bilinear taps (the corners dropped),
++// clamped to the picture rectangle.
++vec3 BicTap(vec2 uv) {
 +  vec2 paso = rampa.inverso.zw;
 +  return textureLod(origen, clamp(uv, 0.5 * paso, (vec2(rampa.desplazamiento.zw) - 0.5) * paso), 0.0).rgb;
 +}
-+vec3 Cas(ivec2 pixel) {
++vec3 Bicubico(ivec2 pixel) {
 +  vec2 uv = (vec2(uvec2(pixel)) + 0.5) * rampa.inverso.xy;
-+  vec2 paso = rampa.inverso.zw;
-+  vec3 e = CasTap(uv);
-+  vec3 b = CasTap(uv + vec2(0.0, -paso.y));
-+  vec3 d = CasTap(uv + vec2(-paso.x, 0.0));
-+  vec3 f = CasTap(uv + vec2(paso.x, 0.0));
-+  vec3 h = CasTap(uv + vec2(0.0, paso.y));
-+  vec3 mn = min(min(min(d, e), min(f, b)), h);
-+  vec3 mx = max(max(max(d, e), max(f, b)), h);
-+  vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(1.0 / 1024.0)), 0.0, 1.0);
-+  amp = sqrt(amp);
-+  float pico = -1.0 / mix(8.0, 5.0, clamp(rampa.efectos.z, 0.0, 1.0));
-+  vec3 w = amp * pico;
-+  vec3 rcp_w = 1.0 / (1.0 + 4.0 * w);
-+  return clamp((b * w + d * w + f * w + h * w + e) * rcp_w, 0.0, 1.0);
++  vec2 escala = rampa.inverso.zw;
++  vec2 sample_pos = uv / escala;
++  vec2 tex_pos1 = floor(sample_pos - 0.5) + 0.5;
++  vec2 f = sample_pos - tex_pos1;
++  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
++  vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
++  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
++  vec2 w3 = f * f * (-0.5 + 0.5 * f);
++  vec2 w12 = w1 + w2;
++  vec2 tex_pos0 = (tex_pos1 - 1.0) * escala;
++  vec2 tex_pos3 = (tex_pos1 + 2.0) * escala;
++  vec2 tex_pos12 = (tex_pos1 + w2 / w12) * escala;
++  vec3 r = BicTap(vec2(tex_pos12.x, tex_pos0.y)) * (w12.x * w0.y);
++  r += BicTap(vec2(tex_pos0.x, tex_pos12.y)) * (w0.x * w12.y);
++  r += BicTap(tex_pos12) * (w12.x * w12.y);
++  r += BicTap(vec2(tex_pos3.x, tex_pos12.y)) * (w3.x * w12.y);
++  r += BicTap(vec2(tex_pos12.x, tex_pos3.y)) * (w12.x * w3.y);
++  float peso = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
++  return clamp(r / peso, 0.0, 1.0);
++}
++#endif
++#if UPSCALER == 4
++// xmow 1050: FSR1's second pass, RCAS, after EASU (lp2-nx's ui_upscale_rcas_ps.hlsl, the same lines): a plain-float port
++// of FsrRcasF() from ffx_fsr1.h (MIT, (c) 2021 Advanced Micro Devices), without FSR_RCAS_DENOISE, exact rcp, at 1:1 on
++// the intermediate image. efectos.z = exp2(-the sharpness reduction in stops) (0.2 stops).
++float RcasRcp(float x) { return x != 0.0 ? 1.0 / x : 0.0; }
++float Max3(float a, float b, float c) { return max(a, max(b, c)); }
++vec3 Rcas(ivec2 sp) {
++  //    b
++  //  d e f
++  //    h
++  vec3 b = TexelRect(sp + ivec2(0, -1));
++  vec3 d = TexelRect(sp + ivec2(-1, 0));
++  vec3 e = TexelRect(sp);
++  vec3 f = TexelRect(sp + ivec2(1, 0));
++  vec3 h = TexelRect(sp + ivec2(0, 1));
++  vec3 mn4 = min(min(b, d), min(f, h));
++  vec3 mx4 = max(max(b, d), max(f, h));
++  vec2 peakC = vec2(1.0, -4.0);
++  vec3 hit_min, hit_max;
++  hit_min.r = min(mn4.r, e.r) * RcasRcp(4.0 * mx4.r);
++  hit_min.g = min(mn4.g, e.g) * RcasRcp(4.0 * mx4.g);
++  hit_min.b = min(mn4.b, e.b) * RcasRcp(4.0 * mx4.b);
++  hit_max.r = (peakC.x - max(mx4.r, e.r)) * RcasRcp(4.0 * mn4.r + peakC.y);
++  hit_max.g = (peakC.x - max(mx4.g, e.g)) * RcasRcp(4.0 * mn4.g + peakC.y);
++  hit_max.b = (peakC.x - max(mx4.b, e.b)) * RcasRcp(4.0 * mn4.b + peakC.y);
++  vec3 lobe3 = max(-hit_min, hit_max);
++  float k_limit = 0.25 - 1.0 / 16.0;
++  float lobe = max(-k_limit, min(Max3(lobe3.r, lobe3.g, lobe3.b), 0.0)) * rampa.efectos.z;
++  float rcp_l = 1.0 / (4.0 * lobe + 1.0);
++  vec3 pix = (lobe * b + lobe * d + lobe * h + lobe * f + e) * rcp_l;
++  return clamp(pix, 0.0, 1.0);
 +}
 +#endif
 +#if UPSCALER == 2
 +// FSR 1 EASU (FidelityFX Super Resolution 1, edge adaptive spatial upsampling), the 12 taps with texelFetch.
-+vec3 EasuTexel(ivec2 p) {
-+  return texelFetch(origen, clamp(p, ivec2(0), rampa.desplazamiento.zw - ivec2(1)), 0).rgb;  // the picture rectangle
-+}
++vec3 EasuTexel(ivec2 p) { return TexelRect(p); }  // the picture rectangle
 +float EasuLuma(vec3 c) { return 0.5 * (c.b + c.r) + c.g; }
 +void EasuTap(inout vec3 acc_c, inout float acc_w, vec2 off, vec2 dir, vec2 len, float lob, float clp, vec3 c) {
 +  vec2 v = vec2(off.x * dir.x + off.y * dir.y, off.x * (-dir.y) + off.y * dir.x);
@@ -8527,6 +8870,10 @@ index dcd46c7..c6c4f35 100644
 +  texel = Easu(pixel);
 +#elif UPSCALER == 1
 +  texel = Cas(pixel);
++#elif UPSCALER == 3
++  texel = Bicubico(pixel);
++#elif UPSCALER == 4
++  texel = Rcas(pixel);
  #elif EXACTA
    texel = texelFetch(origen, pixel, 0).rgb;
  #else
@@ -8542,15 +8889,16 @@ index dcd46c7..c6c4f35 100644
  #endif
  #if RAMPA
    ivec3 i = ivec3(texel * 255.0 + 0.5);
-@@ -271,10 +658,81 @@ constexpr const char* kFsCopiaColor = R"(#version 460
+@@ -271,10 +761,81 @@ constexpr const char* kFsCopiaColor = R"(#version 460
  layout(binding = 0) uniform sampler2D origen;
  layout(std140, binding = 0) uniform Copia {
    ivec4 desplazamiento;
 +  ivec4 modos;   // kFsCopiaSigno's; unused here
 +  vec4 escala;   // 2^copy_dest_exp_bias
-+} copia;
-+layout(location = 0) out vec4 color;
-+void main() {
+ } copia;
+ layout(location = 0) out vec4 color;
+ void main() {
+-  color = texelFetch(origen, ivec2(gl_FragCoord.xy) + copia.desplazamiento.xy, 0);
 +  color = texelFetch(origen, ivec2(gl_FragCoord.xy) + copia.desplazamiento.xy, 0) * copia.escala;
 +}
 +)";
@@ -8609,10 +8957,9 @@ index dcd46c7..c6c4f35 100644
 +layout(std140, binding = 0) uniform Copia {
 +  ivec4 desplazamiento;
 +  ivec4 modos;
- } copia;
- layout(location = 0) out vec4 color;
- void main() {
--  color = texelFetch(origen, ivec2(gl_FragCoord.xy) + copia.desplazamiento.xy, 0);
++} copia;
++layout(location = 0) out vec4 color;
++void main() {
 +  vec4 t = texelFetch(origen, ivec2(gl_FragCoord.xy) + copia.desplazamiento.xy, 0);
 +  vec4 b = floor(t * 255.0 + 0.5);
 +  vec4 firmado = max(mix(b, b - 256.0, greaterThanEqual(b, vec4(128.0))) / 127.0, vec4(-1.0));
@@ -8625,12 +8972,14 @@ index dcd46c7..c6c4f35 100644
  }
  )";
  constexpr const char* kFsCopiaProfundidad = R"(#version 460
-@@ -288,8 +746,229 @@ void main() {
+@@ -288,8 +849,231 @@ void main() {
  )";
  
  constexpr uint32_t kRampaExacta = 1, kRampaGraduacion = 2, kRampaFxaa = 4;
-+// 0.1.34r: bits 3-4 of the variant = UPSCALER in the shader: 0 none / linear, 1 CAS, 2 FSR1 EASU.
++// 0.1.34r: bits 3-5 of the variant (3 bits since xmow 1050) = UPSCALER in the shader: 0 none / linear, 1 CAS, 2 FSR1
++// EASU, 3 bicubic, 4 FSR1 RCAS. xmow 1050: bit 6 = upscale only (FSR1's first pass: no ramp, no grading).
 +constexpr uint32_t kRampaAmpliadorBit = 3;
++constexpr uint32_t kRampaSoloAmpliar = 64;
 +// std140 (all vec4 / ivec4, 16-byte aligned): mezcla @0, efectos @16, desplazamiento @32, inverso @48. Unchanged in 0.1.34r:
 +// the sharpness goes into efectos.z (was 0) and the source texel into inverso.zw (was 0), nothing is appended.
  constexpr uint32_t kBytesUboRampa = 4 * 16;  // mezcla, efectos, desplazamiento, inverso (the ramp is a texture)
@@ -8855,7 +9204,7 @@ index dcd46c7..c6c4f35 100644
  }  // namespace
  
  // ---- Construction
-@@ -303,9 +982,14 @@ RenderDk::RenderDk(deko::ProveedorDeko3d& proveedor, rex::memory::Memory* memori
+@@ -303,9 +1087,14 @@ RenderDk::RenderDk(deko::ProveedorDeko3d& proveedor, rex::memory::Memory* memori
    config.kb_previos = 512;
    config.mb_codigo = 16;
    config.mb_trozo_imagenes = 32;
@@ -8871,7 +9220,7 @@ index dcd46c7..c6c4f35 100644
    geometria_.Crear(nucleo_, uint32_t(REXCVAR_GET(nfsmw_dk_geometria_mb)), REXCVAR_GET(nfsmw_dk_geometria_muestreo));
    descriptores_por_liberar_.resize(kRanuras);
    lecturas_.resize(kRanuras);
-@@ -313,11 +997,16 @@ RenderDk::RenderDk(deko::ProveedorDeko3d& proveedor, rex::memory::Memory* memori
+@@ -313,11 +1102,16 @@ RenderDk::RenderDk(deko::ProveedorDeko3d& proveedor, rex::memory::Memory* memori
    lectura_bloque_ = nucleo_.CrearBloqueLectura(kRanuras * kBytesLecturaRanura, "lecturas de vuelta (por ranura)");
    lectura_cpu_ = static_cast<uint8_t*>(dkMemBlockGetCpuAddr(lectura_bloque_));
    lectura_gpu_ = dkMemBlockGetGpuAddr(lectura_bloque_);
@@ -8889,7 +9238,7 @@ index dcd46c7..c6c4f35 100644
      perfil_ns_ = deko::AhoraNs();
    }
    rampa_gamma_ = REXCVAR_GET(nfsmw_nativo_rampa_gamma);
-@@ -327,24 +1016,124 @@ RenderDk::RenderDk(deko::ProveedorDeko3d& proveedor, rex::memory::Memory* memori
+@@ -327,24 +1121,124 @@ RenderDk::RenderDk(deko::ProveedorDeko3d& proveedor, rex::memory::Memory* memori
    }
    RecalcularRampa();
  
@@ -9023,7 +9372,7 @@ index dcd46c7..c6c4f35 100644
    cache_guardada_ns_ = deko::AhoraNs();
  
    const deko::Compilador::Resultado vacio = compilador_.Compilar(false, "#version 460\nvoid main() {}\n");
-@@ -360,6 +1149,16 @@ RenderDk::RenderDk(deko::ProveedorDeko3d& proveedor, rex::memory::Memory* memori
+@@ -360,6 +1254,16 @@ RenderDk::RenderDk(deko::ProveedorDeko3d& proveedor, rex::memory::Memory* memori
    REXLOG_INFO("[deko3d] destinos: etapa P2 (videos, menus y titulo): {} MB de subida por ranura, compresion de color "
                "{}, rampa de gamma {}",
                config.mb_subida, REXCVAR_GET(nfsmw_dk_compresion_color) ? "SI" : "no", rampa_gamma_ ? "SI" : "no");
@@ -9040,7 +9389,7 @@ index dcd46c7..c6c4f35 100644
  }
  
  RenderDk::~RenderDk() {
-@@ -390,6 +1189,7 @@ void RenderDk::AsegurarTrabajo() {
+@@ -390,6 +1294,7 @@ void RenderDk::AsegurarTrabajo() {
    EscribirLecturas(uint32_t(trabajo_ % kRanuras));
    lecturas_[trabajo_ % kRanuras].trabajo = trabajo_;
    LeerMarcasGpu(uint32_t(trabajo_ % kRanuras));
@@ -9048,7 +9397,7 @@ index dcd46c7..c6c4f35 100644
    dedupe_.NuevoFotograma(trabajo_);  // a new upload ring: the copies of the previous works are not here
    geometria_.NuevoTrabajo(trabajo_);
    InicioDeTrabajo();
-@@ -399,6 +1199,7 @@ void RenderDk::InicioDeTrabajo() {
+@@ -399,6 +1304,7 @@ void RenderDk::InicioDeTrabajo() {
    DkCmdBuf cmd = nucleo_.comandos();
    marcas_[trabajo_ % kRanuras].clear();
    MarcarGpu(kGpuOtros);  // the work's start
@@ -9056,7 +9405,7 @@ index dcd46c7..c6c4f35 100644
    // Another command list: what the previous one drew may still be in flight when a transfer of this one starts.
    trabajo_3d_sin_barrera_ = true;
    transferencia_sin_barrera_ = false;
-@@ -406,10 +1207,16 @@ void RenderDk::InicioDeTrabajo() {
+@@ -406,10 +1312,16 @@ void RenderDk::InicioDeTrabajo() {
    copia3d_pendiente_ = false;
    // What an earlier submission sampled or wrote (the previous output pass, the presenter's paint of the same image)
    // is done before this one's draws; the caches forget what the CPU rewrote in this slot's memory.
@@ -9075,7 +9424,7 @@ index dcd46c7..c6c4f35 100644
    OlvidarEstado();
  }
  
-@@ -424,7 +1231,9 @@ void RenderDk::CerrarTrabajo() {
+@@ -424,7 +1336,9 @@ void RenderDk::CerrarTrabajo() {
      BarreraTransferencia();
      transferencia_sin_barrera_ = false;
    }
@@ -9085,7 +9434,7 @@ index dcd46c7..c6c4f35 100644
    nucleo_.TerminarTrabajo();
  }
  
-@@ -437,11 +1246,50 @@ void RenderDk::MarcarGpu(uint32_t categoria) {
+@@ -437,11 +1351,50 @@ void RenderDk::MarcarGpu(uint32_t categoria) {
    if (categoria != kGpuFin && ((!m.empty() && m.back() == categoria) || m.size() + 2 > kMarcasPorRanura)) {
      return;
    }
@@ -9137,7 +9486,7 @@ index dcd46c7..c6c4f35 100644
  void RenderDk::LeerMarcasGpu(uint32_t ranura) {
    std::vector<uint8_t>& m = marcas_[ranura];
    if (m.size() < 2 || m.back() != kGpuFin) {
-@@ -456,16 +1304,29 @@ void RenderDk::LeerMarcasGpu(uint32_t ranura) {
+@@ -456,16 +1409,29 @@ void RenderDk::LeerMarcasGpu(uint32_t ranura) {
    };
    uint64_t previa = marca(0);
    const uint64_t inicio = previa;
@@ -9169,7 +9518,7 @@ index dcd46c7..c6c4f35 100644
    }
    // The GPU idle between the previous work's end and this one's start; longer than 100 ms is a pause, not a gap.
    if (marca_fin_previa_ && inicio > marca_fin_previa_) {
-@@ -478,6 +1339,38 @@ void RenderDk::LeerMarcasGpu(uint32_t ranura) {
+@@ -478,6 +1444,38 @@ void RenderDk::LeerMarcasGpu(uint32_t ranura) {
    m.clear();
  }
  
@@ -9208,7 +9557,7 @@ index dcd46c7..c6c4f35 100644
  bool RenderDk::CambiarDeRanura() {
    ++cambios_ranura_;
    CerrarTrabajo();
-@@ -491,11 +1384,155 @@ void RenderDk::OlvidarEstado() {
+@@ -491,11 +1489,155 @@ void RenderDk::OlvidarEstado() {
    compartidas_trabajo_ = UINT64_MAX;
  }
  
@@ -9366,7 +9715,7 @@ index dcd46c7..c6c4f35 100644
  void RenderDk::AntesDeTransferir() {
    if (trabajo_3d_sin_barrera_) {
      BarreraTransferencia();  // the draws that wrote the source, and the ones that sampled the destination
-@@ -504,34 +1541,65 @@ void RenderDk::AntesDeTransferir() {
+@@ -504,34 +1646,65 @@ void RenderDk::AntesDeTransferir() {
    transferencia_sin_barrera_ = true;
  }
  
@@ -9440,7 +9789,7 @@ index dcd46c7..c6c4f35 100644
      return false;
    }
    AsegurarTrabajo();
-@@ -542,19 +1610,54 @@ bool RenderDk::Copiar3D(const ImagenDk& origen, uint32_t x0, uint32_t y0, uint32
+@@ -542,19 +1715,54 @@ bool RenderDk::Copiar3D(const ImagenDk& origen, uint32_t x0, uint32_t y0, uint32
    }
    const int32_t desplazamiento[4] = {int32_t(x0) - int32_t(dx), int32_t(y0) - int32_t(dy), 0, 0};
    std::memcpy(ubo.cpu, desplazamiento, sizeof(desplazamiento));
@@ -9499,7 +9848,7 @@ index dcd46c7..c6c4f35 100644
      ++barreras_fragmentos_;
      rop_sin_barrera_ = false;
      copia3d_pendiente_ = false;
-@@ -563,9 +1666,9 @@ bool RenderDk::Copiar3D(const ImagenDk& origen, uint32_t x0, uint32_t y0, uint32
+@@ -563,9 +1771,9 @@ bool RenderDk::Copiar3D(const ImagenDk& origen, uint32_t x0, uint32_t y0, uint32
    DkImageView vista;
    dkImageViewDefaults(&vista, &destino.imagen);
    if (z) {
@@ -9511,7 +9860,7 @@ index dcd46c7..c6c4f35 100644
    }
    const DkViewport vp = {float(dx), float(dy), float(ancho), float(alto), 0.0f, 1.0f};
    const DkScissor tijera = {dx, dy, ancho, alto};
-@@ -588,7 +1691,7 @@ bool RenderDk::Copiar3D(const ImagenDk& origen, uint32_t x0, uint32_t y0, uint32
+@@ -588,7 +1796,7 @@ bool RenderDk::Copiar3D(const ImagenDk& origen, uint32_t x0, uint32_t y0, uint32
    dkDepthStencilStateDefaults(&ds);
    ds.depthTestEnable = z;
    ds.depthWriteEnable = z;
@@ -9520,7 +9869,7 @@ index dcd46c7..c6c4f35 100644
    ds.stencilTestEnable = false;
    dkCmdBufBindRasterizerState(cmd, &rs);
    dkCmdBufBindColorState(cmd, &cs);
-@@ -596,13 +1699,22 @@ bool RenderDk::Copiar3D(const ImagenDk& origen, uint32_t x0, uint32_t y0, uint32
+@@ -596,13 +1804,22 @@ bool RenderDk::Copiar3D(const ImagenDk& origen, uint32_t x0, uint32_t y0, uint32
    dkCmdBufBindDepthStencilState(cmd, &ds);
    dkCmdBufBindVtxAttribState(cmd, nullptr, 0);
    dkCmdBufBindVtxBufferState(cmd, nullptr, 0);
@@ -9545,7 +9894,7 @@ index dcd46c7..c6c4f35 100644
    trabajo_3d_sin_barrera_ = true;  // for a copy engine transfer that comes next
    OlvidarEstado();
    return true;
-@@ -651,6 +1763,7 @@ bool RenderDk::CrearImagen(ImagenDk& imagen, DkImageType tipo, DkImageFormat for
+@@ -651,6 +1868,7 @@ bool RenderDk::CrearImagen(ImagenDk& imagen, DkImageType tipo, DkImageFormat for
    imagen.alto = alto;
    imagen.capas = tipo == DkImageType_Cubemap ? 6 : capas;
    imagen.niveles = m.mipLevels;
@@ -9553,7 +9902,7 @@ index dcd46c7..c6c4f35 100644
    imagen.profundidad = formato == DkImageFormat_Z24S8 || formato == DkImageFormat_ZF32_X24S8;
    imagen.viva = true;
    imagen.serie = ++serie_imagenes_;
-@@ -672,7 +1785,8 @@ void RenderDk::PrepararDestino(ImagenDk& imagen) {
+@@ -672,7 +1890,8 @@ void RenderDk::PrepararDestino(ImagenDk& imagen) {
    // The values as the game's clears write them: color 0, and depth 1.0 with stencil 0 as RB_DEPTH_CLEAR.
    borrado_previo_[imagen.serie] = {imagen.profundidad ? uint64_t(0xFFFFFF00u) : 0, dibujados_};
    EmitirCieloPendiente();
@@ -9563,7 +9912,7 @@ index dcd46c7..c6c4f35 100644
    DkCmdBuf cmd = nucleo_.comandos();
    const DkImageView vista = VistaCompleta(imagen.imagen);
    const DkScissor tijera = {0, 0, imagen.ancho, imagen.alto};
-@@ -681,76 +1795,463 @@ void RenderDk::PrepararDestino(ImagenDk& imagen) {
+@@ -681,76 +1900,463 @@ void RenderDk::PrepararDestino(ImagenDk& imagen) {
    imagen.borrado_z = 1.0f;
    imagen.borrado_estencil = 0;
    std::fill(std::begin(imagen.borrado_color), std::end(imagen.borrado_color), 0.0f);
@@ -9592,11 +9941,10 @@ index dcd46c7..c6c4f35 100644
 +        PerfilOpEmpezar(kOpBorrado, kBcDestinoNuevo, clase, imagen.ancho, imagen.alto, imagen.base_juego, 0);
      dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, 0.0f, 0.0f, 0.0f, 0.0f);
 +    PerfilOpTerminar(op);
-   }
-   OlvidarEstado();
- }
- 
--ImagenDk* RenderDk::DestinoColor(uint32_t base, uint32_t formato, uint32_t pitch) {
++  }
++  OlvidarEstado();
++}
++
 +// Render target formats: 8_8_8_8 (and its gamma form) as before; Dead Space 2 also draws into 32_FLOAT (its 64x8
 +// exposure target) and the float and 10-bit formats are mapped the same way. 2_10_10_10_FLOAT has no host
 +// equivalent with alpha: 16-bit float keeps its range.
@@ -9690,7 +10038,7 @@ index dcd46c7..c6c4f35 100644
 +    alto = std::clamp<uint32_t>((alto_pedido + 15) & ~15u, std::min(minimo, alto_maximo), alto_maximo);
 +  } else if (!estrecho) {
 +    alto = std::min(720u, alto_maximo);
-+  }
+   }
 +}
 +
 +bool RenderDk::ExisteDestino(uint32_t base, uint32_t formato, uint32_t pitch, bool profundidad) const {
@@ -9772,7 +10120,7 @@ index dcd46c7..c6c4f35 100644
 +    dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, c[0], c[1], c[2], c[3]);
 +  }
 +  PerfilOpTerminar(op);
-+  OlvidarEstado();
+   OlvidarEstado();
 +  ++destino.escrituras;
 +  const bool reemplazado = destino.borrado_pendiente && !destino.borrado_solo_estencil;
 +  if (!reemplazado) {
@@ -9832,8 +10180,9 @@ index dcd46c7..c6c4f35 100644
 +  if (REXCVAR_GET(xmow_dk_7e3_compresion) && host != DkImageFormat_RG11B10_Float) {
 +    flags |= DkImageFlags_HwCompression;
 +  }
-+}
-+
+ }
+ 
+-ImagenDk* RenderDk::DestinoColor(uint32_t base, uint32_t formato, uint32_t pitch) {
 +ImagenDk* RenderDk::DestinoColor(uint32_t base, uint32_t formato, uint32_t pitch, uint32_t ancho_pedido,
 +                                 uint32_t alto_pedido) {
 +  // The same EDRAM bits under another name: k_2_10_10_10_FLOAT_AS_16_16_16_16 (12) is k_2_10_10_10_FLOAT (3) and
@@ -10040,7 +10389,7 @@ index dcd46c7..c6c4f35 100644
    if (auto it = resueltas_.find(base); it != resueltas_.end()) {
      Resuelta& r = it->second;
      if (r.imagen.ancho == ancho && r.imagen.alto == alto && r.imagen.formato == formato_host) {
-@@ -761,14 +2262,41 @@ RenderDk::Resuelta* RenderDk::ObtenerResuelta(uint32_t base, uint32_t ancho, uin
+@@ -761,14 +2367,41 @@ RenderDk::Resuelta* RenderDk::ObtenerResuelta(uint32_t base, uint32_t ancho, uin
        r.imagen.intercambio_rb = intercambio_rb;
        return &r;
      }
@@ -10051,7 +10400,8 @@ index dcd46c7..c6c4f35 100644
      if (frontal_.pendiente && frontal_.resuelta == &r) {
 -      frontal_.pendiente = false;  // its texture goes: nothing to copy into
 +      frontal_.pendiente = false;  // it moves: nothing to copy into
-+    }
+     }
+-    DestruirImagen(r.imagen);
 +    const auto vieja = std::make_tuple(base, r.imagen.ancho, r.imagen.alto, uint32_t(r.imagen.formato));
 +    if (auto o = resueltas_otras_.find(vieja); o != resueltas_otras_.end()) {
 +      DestruirImagen(o->second.imagen);
@@ -10066,8 +10416,7 @@ index dcd46c7..c6c4f35 100644
 +      } else {
 +        ++o;
 +      }
-     }
--    DestruirImagen(r.imagen);
++    }
 +    resueltas_otras_.emplace(vieja, std::move(r));
      resueltas_.erase(it);
 +    if (REXCVAR_GET(xmow_dk_resolve_unico_olvidar)) {
@@ -10086,7 +10435,7 @@ index dcd46c7..c6c4f35 100644
    }
    Resuelta r;
    // A depth texture has the depth targets' flags (resolves without copy swap their images).
-@@ -782,13 +2310,25 @@ RenderDk::Resuelta* RenderDk::ObtenerResuelta(uint32_t base, uint32_t ancho, uin
+@@ -782,13 +2415,25 @@ RenderDk::Resuelta* RenderDk::ObtenerResuelta(uint32_t base, uint32_t ancho, uin
    }
    r.formato_guest = formato;
    r.imagen.intercambio_rb = intercambio_rb;
@@ -10113,7 +10462,7 @@ index dcd46c7..c6c4f35 100644
    if (frontal_.pendiente && direccion == frontal_.base) {
      MaterializarFrontal();  // a draw samples the front buffer: it gets the copy now
    } else if (frontal_obsoleta_ && direccion == frontal_obsoleta_) {
-@@ -802,10 +2342,39 @@ const ImagenDk* RenderDk::TexturaResuelta(uint32_t direccion) {
+@@ -802,10 +2447,39 @@ const ImagenDk* RenderDk::TexturaResuelta(uint32_t direccion) {
      }
    }
    const auto it = resueltas_.find(direccion);
@@ -10156,7 +10505,7 @@ index dcd46c7..c6c4f35 100644
  }
  
  // ---- Copies (resolve and clear)
-@@ -825,13 +2394,13 @@ void RenderDk::Avisar(uint32_t causa, const char* texto) {
+@@ -825,13 +2499,13 @@ void RenderDk::Avisar(uint32_t causa, const char* texto) {
  
  // The copy rectangle, as the Vulkan path computes it (nfsmw_nativo_destinos.cpp, Rectangulo).
  bool RenderDk::Rectangulo(const RegistrosCopia& reg, uint32_t pitch, int32_t& x0, int32_t& y0, int32_t& x1,
@@ -10172,7 +10521,7 @@ index dcd46c7..c6c4f35 100644
    }
    const uint8_t* vertices = memoria_->TranslatePhysical(direccion * 4);
    const float medio_pixel = (reg.pa_su_vtx_cntl & 0x1) == uint32_t(xenos::PixelCenter::kD3DZero) ? 0.5f : 0.0f;
-@@ -879,7 +2448,7 @@ bool RenderDk::Rectangulo(const RegistrosCopia& reg, uint32_t pitch, int32_t& x0
+@@ -879,7 +2553,7 @@ bool RenderDk::Rectangulo(const RegistrosCopia& reg, uint32_t pitch, int32_t& x0
    x0 = std::min(x0, pitch_alineado);
    x1 = std::min(x1, pitch_alineado);
    if (x0 >= x1 || y0 >= y1) {
@@ -10181,7 +10530,7 @@ index dcd46c7..c6c4f35 100644
    }
    return true;
  }
-@@ -894,6 +2463,28 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
+@@ -894,6 +2568,28 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
    const bool copiar =
        comando == uint32_t(xenos::CopyCommand::kRaw) || comando == uint32_t(xenos::CopyCommand::kConvert);
    const uint32_t pitch = reg.rb_surface_info & 0x3FFF;
@@ -10210,7 +10559,7 @@ index dcd46c7..c6c4f35 100644
    if (origen >= xenos::kMaxColorRenderTargets) {
      // From depth (IsClearingColor: a depth source clears no color).
      if (copiar) {
-@@ -906,15 +2497,20 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
+@@ -906,15 +2602,20 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
    }
    const uint32_t info_color = reg.rb_color_info[origen];
    const uint32_t formato_color = (info_color >> 16) & 0xF;
@@ -10234,7 +10583,7 @@ index dcd46c7..c6c4f35 100644
    if (!destino_render) {
      return false;
    }
-@@ -925,23 +2521,35 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
+@@ -925,23 +2626,35 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
      Resuelta* resuelta = nullptr;
      uint32_t dx = 0, dy = 0;
      uint32_t base_resuelta = 0;
@@ -10283,7 +10632,7 @@ index dcd46c7..c6c4f35 100644
        // The copy destination gives the texture's pitch (a multiple of 32 texels) and its real height, not its width.
        // A resolve from the left edge that is narrower than the pitch by less than 32 texels is the whole texture and
        // the rest is padding: the texture is created at that width, or it is sampled across the padding too (with
-@@ -967,10 +2575,51 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
+@@ -967,10 +2680,51 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
        // nfsmw_nativo_frontal_perezoso: the whole scene to the front buffer of the last Swap, not read back.
        const int32_t maximo_lectura = REXCVAR_GET(nfsmw_nativo_leer_resueltas_texels);
        const bool se_lee = maximo_lectura > 0 && uint64_t(ancho) * alto <= uint64_t(maximo_lectura);
@@ -10337,7 +10686,7 @@ index dcd46c7..c6c4f35 100644
        // What the resolve reads must be there: the useful area grows to it, a pending clear is done, the band too.
        if (y1 > 0) {
          destino_render->alto_usado =
-@@ -979,6 +2628,7 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
+@@ -979,6 +2733,7 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
        HacerBorradoPendiente(*destino_render);
        CompletarBanda(*destino_render, uint32_t(std::max(y1, 0)), false, 0);
        if (frontal && uint32_t(x0) < destino_render->ancho && ancho && alto) {
@@ -10345,7 +10694,7 @@ index dcd46c7..c6c4f35 100644
          if (frontal_.pendiente && frontal_.base != base_resuelta) {
            MaterializarFrontal();
          }
-@@ -987,41 +2637,156 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
+@@ -987,41 +2742,156 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
          resuelta->escrita = true;
          ++resuelta->imagen.version;
          SombraMinimoResueltaEscrita(base_resuelta);
@@ -10508,7 +10857,7 @@ index dcd46c7..c6c4f35 100644
    if (borrar_color && saltar_repetidos) {
      const uint64_t valor = uint64_t(reg.rb_color_clear) | (uint64_t(reg.rb_color_clear_lo) << 32);
      const auto it = borrado_previo_.find(destino_render->serie);
-@@ -1033,17 +2798,36 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
+@@ -1033,20 +2903,95 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
    if (borrar_color) {
      const uint64_t valor = uint64_t(reg.rb_color_clear) | (uint64_t(reg.rb_color_clear_lo) << 32);
      borrado_previo_[destino_render->serie] = {valor, dibujados_};
@@ -10548,7 +10897,66 @@ index dcd46c7..c6c4f35 100644
        HacerBorradoPendiente(*destino_render);
      }
    }
-@@ -1055,28 +2839,73 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
++  // xmow 1.0.7 (xmow_dk_borrado_alias_pitch): the same EDRAM bytes as color images under another pitch. Wolverine
++  // clears 658 at pitch 320 with 4x MSAA and then adds its light volumes (PS 8305) into 658 at pitch 640 without MSAA:
++  // on the console that clear wiped the tiles; here the pitch-640 image kept the previous sums (the shadow boxes).
++  if (borrar_color && REXCVAR_GET(xmow_dk_borrado_alias_pitch) && x0 <= 0 && y0 <= 0 && x1 >= int32_t(pitch) &&
++      y1 > 0) {
++    const auto bpp64 = [](uint32_t f) { return f == 5 || f == 7 || f == 15; };
++    const uint32_t base_c = info_color & 0xFFF;
++    const uint32_t muestras = 1u << std::min<uint32_t>((reg.rb_surface_info >> 16) & 0x3, 2);
++    const uint64_t cubiertas = uint64_t(pitch) * uint64_t(y1) * muestras;  // samples cleared from the base on
++    const bool bits = (control >> 31) & 0x1;
++    const uint64_t valor = uint64_t(reg.rb_color_clear) | (uint64_t(reg.rb_color_clear_lo) << 32);
++    const uint32_t formato_c = formato_color == 12 ? 3u : formato_color == 10 ? 2u : formato_color;
++    ImagenDk* otros[8];
++    uint32_t filas[8];
++    uint32_t n = 0;
++    for (auto& [clave, otro] : destinos_) {
++      if (n == 8 || uint32_t(clave >> 20) != base_c || &otro == destino_render || otro.profundidad) continue;
++      const uint32_t otro_pitch = uint32_t(clave & 0xFFFF);
++      const uint32_t otro_formato = uint32_t(clave >> 16) & 0xF;
++      if (otro_pitch == pitch || !otro_pitch || bpp64(otro_formato) != bpp64(formato_c)) continue;
++      if (!bits && otro_formato != formato_c) continue;
++      const uint32_t f = uint32_t(std::min<uint64_t>(otro.alto, cubiertas / otro_pitch));
++      if (!f) continue;
++      if (bits) {
++        ColorDeBitsEdram(otro_formato, reg.rb_color_clear, otro.borrado_color);
++      } else {
++        for (uint32_t j = 0; j < 4; ++j) otro.borrado_color[j] = float((valor >> (j * 8)) & 0xFF) * (1.0f / 255.0f);
++      }
++      otros[n] = &otro;
++      filas[n++] = f;
++    }
++    for (uint32_t i = 0; i < n; ++i) {
++      ImagenDk& otro = *otros[i];
++      MomentoBorradoDk momento(*this, kBcInmediato);
++      AntesDeCambiarDestino(&otro);
++      otro.contenido_invalido = false;
++      AsegurarTrabajo();
++      EmitirCieloPendiente();
++      escrita_conocida_ = REXCVAR_GET(xmow_dk_barreira_copia_seletiva);
++      AntesDe3D(TocaCopiaPendiente(&otro));
++      if (REXCVAR_GET(xmow_dk_barreira_copia_seletiva)) AnotarEscrita(&otro);
++      MarcarGpu(kGpuBorrados);
++      const DkImageView vista = VistaCompleta(otro.imagen);
++      XmowBindRenderTarget(nucleo_.comandos(), &vista, nullptr);
++      BorrarFilas(otro, 0, 0, filas[i]);
++      OlvidarEstado();
++      ++borrados_alias_pitch_;
++      static uint32_t avisos = 0;
++      if (avisos < 6) {
++        ++avisos;
++        REXLOG_INFO("[dk] clear of {:03X} pitch {} (x{} samples, {} rows) also clears pitch {}: {} rows", base_c, pitch,
++                    muestras, y1, otro.ancho, filas[i]);
++      }
++    }
++    if (n) g_.pase_valido = false;
++  }
+   if ((control >> 9) & 0x1) {
+     BorrarProfundidad(reg, pitch);
+   }
+@@ -1055,28 +3000,73 @@ bool RenderDk::Copiar(const RegistrosCopia& reg) {
  
  void RenderDk::BorrarProfundidad(const RegistrosCopia& reg, uint32_t pitch) {
    const uint32_t info = reg.rb_depth_info;
@@ -10628,7 +11036,7 @@ index dcd46c7..c6c4f35 100644
    HacerBorradoPendiente(*profundidad);
  }
  
-@@ -1088,21 +2917,23 @@ void RenderDk::HacerBorradoPendiente(ImagenDk& destino) {
+@@ -1088,21 +3078,23 @@ void RenderDk::HacerBorradoPendiente(ImagenDk& destino) {
    destino.borrado_pendiente = false;
    AsegurarTrabajo();
    EmitirCieloPendiente();
@@ -10657,7 +11065,7 @@ index dcd46c7..c6c4f35 100644
      return destino.alto;
    }
    return std::min(destino.alto, (destino.alto_usado + 7) & ~7u);
-@@ -1115,15 +2946,37 @@ void RenderDk::BorrarFilas(ImagenDk& destino, uint32_t i, uint32_t desde, uint32
+@@ -1115,15 +3107,37 @@ void RenderDk::BorrarFilas(ImagenDk& destino, uint32_t i, uint32_t desde, uint32
    DkCmdBuf cmd = nucleo_.comandos();
    const DkScissor tijera = {0, desde, destino.ancho, hasta - desde};
    dkCmdBufSetScissors(cmd, 0, &tijera, 1);  // clears respect the scissor (HowToDeko3d.md, section 6, item 9)
@@ -10696,7 +11104,7 @@ index dcd46c7..c6c4f35 100644
  }
  
  void RenderDk::CompletarBanda(ImagenDk& destino, uint32_t hasta, bool ligado, uint32_t i) {
-@@ -1138,6 +2991,7 @@ void RenderDk::CompletarBanda(ImagenDk& destino, uint32_t hasta, bool ligado, ui
+@@ -1138,6 +3152,7 @@ void RenderDk::CompletarBanda(ImagenDk& destino, uint32_t hasta, bool ligado, ui
    const uint32_t desde = destino.alto_borrado;
    const uint32_t hasta_banda = std::max(AltoDeBorrado(destino), std::min(destino.alto, (hasta + 7) & ~7u));
    ++bandas_completadas_;
@@ -10704,7 +11112,7 @@ index dcd46c7..c6c4f35 100644
    if (ligado) {
      BorrarFilas(destino, i, desde, hasta_banda);  // the target is bound in the current pass
      g_.valido = false;  // the scissor is the clear's
-@@ -1146,13 +3000,15 @@ void RenderDk::CompletarBanda(ImagenDk& destino, uint32_t hasta, bool ligado, ui
+@@ -1146,13 +3161,15 @@ void RenderDk::CompletarBanda(ImagenDk& destino, uint32_t hasta, bool ligado, ui
    AntesDeCambiarDestino(&destino);
    AsegurarTrabajo();
    EmitirCieloPendiente();
@@ -10723,7 +11131,7 @@ index dcd46c7..c6c4f35 100644
    }
    BorrarFilas(destino, 0, desde, hasta_banda);
    OlvidarEstado();
-@@ -1165,14 +3021,23 @@ void RenderDk::MaterializarFrontal() {
+@@ -1165,14 +3182,23 @@ void RenderDk::MaterializarFrontal() {
    frontal_.pendiente = false;
    ++frontales_copiados_;
    ImagenDk& destino = frontal_.resuelta->imagen;
@@ -10748,7 +11156,7 @@ index dcd46c7..c6c4f35 100644
    }
  }
  
-@@ -1180,11 +3045,30 @@ void RenderDk::IntercambiarImagenes(ImagenDk& destino, ImagenDk& resuelta) {
+@@ -1180,11 +3206,30 @@ void RenderDk::IntercambiarImagenes(ImagenDk& destino, ImagenDk& resuelta) {
    std::swap(destino.imagen, resuelta.imagen);
    std::swap(destino.memoria, resuelta.memoria);
    std::swap(destino.serie, resuelta.serie);  // the descriptors go with their image
@@ -10779,7 +11187,7 @@ index dcd46c7..c6c4f35 100644
  }
  
  void RenderDk::RestaurarContenido(ImagenDk& destino, bool para_resolver) {
-@@ -1192,24 +3076,63 @@ void RenderDk::RestaurarContenido(ImagenDk& destino, bool para_resolver) {
+@@ -1192,24 +3237,63 @@ void RenderDk::RestaurarContenido(ImagenDk& destino, bool para_resolver) {
      return;
    }
    destino.contenido_invalido = false;
@@ -10849,7 +11257,7 @@ index dcd46c7..c6c4f35 100644
    }
    borrado_previo_.erase(destino.serie);
    invalidar_zcull_ |= destino.profundidad;
-@@ -1235,20 +3158,21 @@ void RenderDk::CopiarProfundidad(const RegistrosCopia& reg, uint32_t pitch, bool
+@@ -1235,20 +3319,21 @@ void RenderDk::CopiarProfundidad(const RegistrosCopia& reg, uint32_t pitch, bool
    }
    const uint32_t info = reg.rb_depth_info;
    ++copias_profundidad_;
@@ -10879,7 +11287,7 @@ index dcd46c7..c6c4f35 100644
    // Its width as for color (the pitch is padded to 32 texels; see Copiar).
    const uint32_t ancho_resolve = uint32_t(x1 - x0);
    const uint32_t ancho_textura =
-@@ -1268,26 +3192,96 @@ void RenderDk::CopiarProfundidad(const RegistrosCopia& reg, uint32_t pitch, bool
+@@ -1268,26 +3353,96 @@ void RenderDk::CopiarProfundidad(const RegistrosCopia& reg, uint32_t pitch, bool
    // What is resolved must be the target's real content: a swap may have taken it away, a clear may be pending, the
    // useful area grows to what is read.
    RestaurarContenido(*profundidad, true);
@@ -10979,7 +11387,7 @@ index dcd46c7..c6c4f35 100644
    // On the 3D engine (gl_FragDepth): compressed depth must not go through the copy engine.
    if (!Copiar3D(*profundidad, uint32_t(x0), uint32_t(y0), ancho, alto, resuelta->imagen, dx, dy)) {
      MarcarGpu(kGpuCopias);
-@@ -1296,13 +3290,72 @@ void RenderDk::CopiarProfundidad(const RegistrosCopia& reg, uint32_t pitch, bool
+@@ -1296,13 +3451,72 @@ void RenderDk::CopiarProfundidad(const RegistrosCopia& reg, uint32_t pitch, bool
      const DkImageView destino_vista = VistaCompleta(resuelta->imagen.imagen);
      const DkImageRect a = {uint32_t(x0), uint32_t(y0), 0, ancho, alto, 1};
      const DkImageRect b = {dx, dy, 0, ancho, alto, 1};
@@ -11053,7 +11461,7 @@ index dcd46c7..c6c4f35 100644
  }
  
  // ---- nfsmw_nativo_sombra_minimo (the Vulkan backend's, nfsmw_nativo_destinos.cpp, with the same guards)
-@@ -1516,7 +3569,12 @@ const ImagenDk* RenderDk::CompaneraSombraCoches(bool capaz, uint32_t ps) {
+@@ -1516,7 +3730,12 @@ const ImagenDk* RenderDk::CompaneraSombraCoches(bool capaz, uint32_t ps) {
  void RenderDk::LeerResuelta(const RegistrosCopia& reg, const ImagenDk& imagen, int32_t x0, int32_t y0, uint32_t dx,
                              uint32_t dy, uint32_t ancho, uint32_t alto) {
    const int32_t maximo = REXCVAR_GET(nfsmw_nativo_leer_resueltas_texels);
@@ -11067,7 +11475,7 @@ index dcd46c7..c6c4f35 100644
      return;
    }
    LecturasRanura& l = lecturas_[trabajo_ % kRanuras];
-@@ -1536,7 +3594,10 @@ void RenderDk::LeerResuelta(const RegistrosCopia& reg, const ImagenDk& imagen, i
+@@ -1536,7 +3755,10 @@ void RenderDk::LeerResuelta(const RegistrosCopia& reg, const ImagenDk& imagen, i
    const DkCopyBuf destino = {lectura_gpu_ + offset, ancho * 4, ancho * 4 * alto};
    // A transfer like the resolve: the copy engine runs them in order, and CerrarTrabajo waits for it before the fence.
    AntesDeTransferir();
@@ -11079,7 +11487,7 @@ index dcd46c7..c6c4f35 100644
    l.pendientes.push_back({offset, reg.rb_copy_dest_base, x0, y0, ancho, alto, reg.rb_copy_dest_pitch & 0x3FFF,
                            (reg.rb_copy_dest_pitch >> 16) & 0x3FFF, reg.rb_copy_dest_info});
    if (lecturas_hechas_++ == 0) {
-@@ -1558,7 +3619,10 @@ void RenderDk::EscribirLecturas(uint32_t ranura) {
+@@ -1558,7 +3780,10 @@ void RenderDk::EscribirLecturas(uint32_t ranura) {
    for (const LecturaDk& p : l.pendientes) {
      dkMemBlockFlushCpuCache(lectura_bloque_, p.offset, p.ancho * p.alto * 4);  // what the GPU wrote, not the cache
      const uint8_t* const datos = lectura_cpu_ + p.offset;
@@ -11091,7 +11499,7 @@ index dcd46c7..c6c4f35 100644
      const uint32_t orden_copia = p.info & 0x7;  // Endian128: 0-3 as xenos::Endian
      const auto orden = orden_copia <= 3 ? static_cast<xenos::Endian>(orden_copia) : xenos::Endian::k8in32;
      // Each texel is a permutation of its 4 bytes (R/B swap plus GpuSwap), computed once with marked bytes.
-@@ -1593,6 +3657,16 @@ void RenderDk::EscribirLecturas(uint32_t ranura) {
+@@ -1593,6 +3818,16 @@ void RenderDk::EscribirLecturas(uint32_t ranura) {
        }
      }
      ++lecturas_escritas_;
@@ -11108,7 +11516,7 @@ index dcd46c7..c6c4f35 100644
    }
    l.pendientes.clear();
    l.usados = 0;
-@@ -1670,6 +3744,16 @@ bool RenderDk::CrearShadersSalida() {
+@@ -1670,6 +3905,16 @@ bool RenderDk::CrearShadersSalida() {
    }
    const deko::Compilador::Resultado color = compilador_.Compilar(false, kFsCopiaColor);
    fs_copia_color_valido_ = color.ok && nucleo_.CargarShader(fs_copia_color_, color.dksh, "copia de color");
@@ -11125,24 +11533,26 @@ index dcd46c7..c6c4f35 100644
    const deko::Compilador::Resultado z = compilador_.Compilar(false, kFsCopiaProfundidad);
    fs_copia_profundidad_valido_ = z.ok && nucleo_.CargarShader(fs_copia_profundidad_, z.dksh, "copia de profundidad");
    if (!fs_copia_color_valido_ || !fs_copia_profundidad_valido_) {
-@@ -1680,7 +3764,7 @@ bool RenderDk::CrearShadersSalida() {
+@@ -1680,7 +3925,7 @@ bool RenderDk::CrearShadersSalida() {
  }
  
  const DkShader* RenderDk::ShaderRampa(uint32_t variante) {
 -  variante &= 7;
-+  variante &= 31;
++  variante &= 127;
    if (rampas_[variante]) {
      return rampas_[variante].get();
    }
-@@ -1693,6 +3777,7 @@ const DkShader* RenderDk::ShaderRampa(uint32_t variante) {
+@@ -1692,7 +3937,8 @@ const DkShader* RenderDk::ShaderRampa(uint32_t variante) {
+   glsl += (variante & kRampaExacta) ? "#define EXACTA 1\n" : "#define EXACTA 0\n";
    glsl += (variante & kRampaGraduacion) ? "#define GRADUACION 1\n" : "#define GRADUACION 0\n";
    glsl += (variante & kRampaFxaa) ? "#define FXAA 1\n" : "#define FXAA 0\n";
-   glsl += rampa_gamma_ ? "#define RAMPA 1\n" : "#define RAMPA 0\n";
-+  glsl += fmt::format("#define UPSCALER {}\n", (variante >> kRampaAmpliadorBit) & 3);
+-  glsl += rampa_gamma_ ? "#define RAMPA 1\n" : "#define RAMPA 0\n";
++  glsl += rampa_gamma_ && !(variante & kRampaSoloAmpliar) ? "#define RAMPA 1\n" : "#define RAMPA 0\n";
++  glsl += fmt::format("#define UPSCALER {}\n", (variante >> kRampaAmpliadorBit) & 7);
    glsl += kFsRampa;
    const uint64_t inicio = deko::AhoraNs();
    const deko::Compilador::Resultado r = compilador_.Compilar(false, glsl);
-@@ -1701,9 +3786,9 @@ const DkShader* RenderDk::ShaderRampa(uint32_t variante) {
+@@ -1701,9 +3947,9 @@ const DkShader* RenderDk::ShaderRampa(uint32_t variante) {
      REXLOG_ERROR("[deko3d] no se pudo compilar la variante {} del pixel shader de la salida: {}", variante, r.log);
      return nullptr;
    }
@@ -11151,34 +11561,70 @@ index dcd46c7..c6c4f35 100644
 -              double(deko::AhoraNs() - inicio) / 1e6);
 +  REXLOG_INFO("[deko3d] salida: variante {} (exacta {}, graduacion {}, FXAA {}, ampliador {}) compilada en {:.1f} ms",
 +              variante, (variante & kRampaExacta) != 0, (variante & kRampaGraduacion) != 0,
-+              (variante & kRampaFxaa) != 0, (variante >> kRampaAmpliadorBit) & 3, double(deko::AhoraNs() - inicio) / 1e6);
++              (variante & kRampaFxaa) != 0, (variante >> kRampaAmpliadorBit) & 7, double(deko::AhoraNs() - inicio) / 1e6);
    rampas_[variante] = std::move(shader);
    return rampas_[variante].get();
  }
-@@ -1726,8 +3811,15 @@ bool RenderDk::PintarSalida(DkImage& salida, uint32_t ancho_salida, uint32_t alt
+@@ -1726,8 +3972,38 @@ bool RenderDk::PintarSalida(DkImage& salida, uint32_t ancho_salida, uint32_t alt
      fxaa_anotado_ = fxaa;
      REXLOG_INFO("[deko3d] antialiasing en la salida: {}", fxaa ? "FXAA" : "ninguno");
    }
 -  const DkShader* fs = ShaderRampa((exacta ? kRampaExacta : 0) | (graduacion_ ? kRampaGraduacion : 0) |
 -                                   (fxaa ? kRampaFxaa : 0));
-+  // 0.1.34r: the upscaler of this frame (decided in Presentar, which also sized the output): 0 none, 1 linear (the
-+  // non-exact bilinear variant, painted at the swapchain's size), 2 CAS, 3 FSR1 EASU. Never with FXAA.
++  // 0.1.34r: the upscaler of this frame (decided in Presentar, which also sized the output). xmow 1050 (the lp2-nx
++  // menu): 0 none, 1 bilinear (the non-exact bilinear variant, painted at the swapchain's size), 2 bicubic, 3 CAS,
++  // 4 FSR1 (EASU into fsr_intermedia_, then RCAS into the output). Never with FXAA.
 +  const uint32_t ampliador = fxaa ? 0 : ampliador_plan_;
-+  const uint32_t variante_ampliador = ampliador == 2 ? 1u : ampliador == 3 ? 2u : 0u;
++  const uint32_t variante_ampliador = ampliador == 2 ? 3u : ampliador == 3 ? 1u : ampliador == 4 ? 2u : 0u;
 +  const uint32_t base_variante = (exacta ? kRampaExacta : 0) | (graduacion_ ? kRampaGraduacion : 0) | (fxaa ? kRampaFxaa : 0);
-+  const DkShader* fs = ShaderRampa(base_variante | (variante_ampliador << kRampaAmpliadorBit));
++  // FSR1's RCAS (xmow 1050): EASU without the ramp and grading into the intermediate image, RCAS with them into the
++  // output. Without its shader or the intermediate image this frame stays EASU alone (as lp2-nx).
++  const DkShader* fs_rcas = nullptr;
++  if (ampliador == 4) {
++    fs_rcas = ShaderRampa((graduacion_ ? kRampaGraduacion : 0) | (4u << kRampaAmpliadorBit));
++    if (fs_rcas && (!fsr_intermedia_.viva || fsr_intermedia_.ancho != ancho_salida || fsr_intermedia_.alto != alto_salida)) {
++      DestruirImagen(fsr_intermedia_);
++      if (!CrearImagen(fsr_intermedia_, DkImageType_2D, DkImageFormat_RGBA8_Unorm, ancho_salida, alto_salida, 1, 1,
++                       DkImageFlags_UsageRender, "FSR1 intermedia")) {
++        fsr_intermedia_ = ImagenDk{};
++      } else {
++        REXLOG_INFO("[xmow upscaler] FSR1 intermediate image {}x{} made (EASU, then RCAS)", ancho_salida, alto_salida);
++      }
++    }
++    if (!fsr_intermedia_.viva) {
++      fs_rcas = nullptr;
++    }
++  } else if (fsr_intermedia_.viva) {
++    DestruirImagen(fsr_intermedia_);  // another upscaler: given back
++  }
++  const DkShader* fs = ShaderRampa((fs_rcas ? kRampaSoloAmpliar : base_variante) |
++                                   (variante_ampliador << kRampaAmpliadorBit));
 +  if (!fs && variante_ampliador) {
++    fs_rcas = nullptr;
 +    fs = ShaderRampa(base_variante);  // the upscaler variant did not compile: the plain resample
 +  }
    if (!fs) {
      fs = ShaderRampa(kRampaExacta);
    }
-@@ -1756,18 +3848,41 @@ bool RenderDk::PintarSalida(DkImage& salida, uint32_t ancho_salida, uint32_t alt
+@@ -1756,18 +4032,55 @@ bool RenderDk::PintarSalida(DkImage& salida, uint32_t ancho_salida, uint32_t alt
    if (!ubo) {
      return false;
    }
 -  const int32_t desplazamiento[4] = {0, 0, 0, 0};
 -  const float inverso[4] = {1.0f / float(std::max(ancho, 1u)), 1.0f / float(std::max(alto, 1u)), 0.0f, 0.0f};
++  // xmow 1050: RCAS's UBO now, so a failure leaves this frame EASU alone (with the ramp) and the output written.
++  deko::Subida ubo2{};
++  if (fs_rcas) {
++    ubo2 = Reservar(kBytesUboRampa, DK_UNIFORM_BUF_ALIGNMENT);
++    const DkShader* easu_completo = ubo2 ? nullptr : ShaderRampa(base_variante | (variante_ampliador << kRampaAmpliadorBit));
++    if (!ubo2) {
++      fs_rcas = nullptr;
++      fs = easu_completo ? easu_completo : ShaderRampa(base_variante);
++      if (!fs) {
++        return false;
++      }
++    }
++  }
 +  int32_t desplazamiento[4] = {0, 0, 0, 0};
 +  float inverso[4] = {1.0f / float(std::max(ancho, 1u)), 1.0f / float(std::max(alto, 1u)), 0.0f, 0.0f};
 +  float efectos_z = 0.0f;
@@ -11212,14 +11658,47 @@ index dcd46c7..c6c4f35 100644
    DkCmdBuf cmd = nucleo_.comandos();
    // The presenter may still be sampling this image from its previous paint (rex/ui/deko3d/presentador.h).
 -  dkCmdBufBarrier(cmd, DkBarrier_Fragments, DkInvalidateFlags_Image);
-+  Barrera(DkBarrier_Fragments, DkInvalidateFlags_Image, kBaSalida);
-   const DkImageView vista = VistaCompleta(salida);
+-  const DkImageView vista = VistaCompleta(salida);
 -  dkCmdBufBindRenderTarget(cmd, &vista, nullptr);
++  Barrera(DkBarrier_Fragments, DkInvalidateFlags_Image, kBaSalida);
++  // xmow 1050: with RCAS, the first pass (EASU) paints the intermediate image.
++  const DkImageView vista = VistaCompleta(fs_rcas ? fsr_intermedia_.imagen : salida);
 +  XmowBindRenderTarget(cmd, &vista, nullptr);
    const DkViewport vp = {0.0f, 0.0f, float(ancho_salida), float(alto_salida), 0.0f, 1.0f};
    const DkScissor tijera = {0, 0, ancho_salida, alto_salida};
    dkCmdBufSetViewports(cmd, 0, &vp, 1);
-@@ -1803,6 +3918,70 @@ bool RenderDk::PintarSalida(DkImage& salida, uint32_t ancho_salida, uint32_t alt
+@@ -1798,11 +4111,101 @@ bool RenderDk::PintarSalida(DkImage& salida, uint32_t ancho_salida, uint32_t alt
+   dkCmdBufBindTexture(cmd, DkStage_Fragment, 0, dkMakeTextureHandle(ranura, 0));
+   dkCmdBufBindTexture(cmd, DkStage_Fragment, 1, dkMakeTextureHandle(ranura_tabla, 0));
+   dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
++  if (fs_rcas) {
++    // xmow 1050: FSR1's second pass, RCAS at 1:1 from the intermediate image into the output, with the ramp and the
++    // grading; sharpness reduction 0.2 stops (exp2(-0.2), the presenter's default, as lp2-nx).
++    {
++      const int32_t desplazamiento2[4] = {0, 0, int32_t(ancho_salida), int32_t(alto_salida)};
++      const float inverso2[4] = {1.0f / float(ancho_salida), 1.0f / float(alto_salida), 1.0f / float(ancho_salida),
++                                 1.0f / float(alto_salida)};
++      const float rcas_nitidez = 0.87055056f;
++      std::memcpy(ubo2.cpu, rampa_valores_.data() + 256 * 4, 8 * sizeof(float));
++      std::memcpy(ubo2.cpu + 24, &rcas_nitidez, sizeof(rcas_nitidez));
++      std::memcpy(ubo2.cpu + 32, desplazamiento2, sizeof(desplazamiento2));
++      std::memcpy(ubo2.cpu + 48, inverso2, sizeof(inverso2));
++      const uint32_t ranura_mid = VistaDe(fsr_intermedia_, 0x688, 0x688);
++      Barrera(DkBarrier_Fragments, DkInvalidateFlags_Image, kBaSalida);  // EASU's writes, before RCAS reads them
++      const DkImageView vista_salida = VistaCompleta(salida);
++      XmowBindRenderTarget(cmd, &vista_salida, nullptr);
++      dkCmdBufSetViewports(cmd, 0, &vp, 1);
++      dkCmdBufSetScissors(cmd, 0, &tijera, 1);
++      const DkShader* shaders2[2] = {&vs_salida_, fs_rcas};
++      dkCmdBufBindShaders(cmd, DkStageFlag_GraphicsMask, shaders2, 2);
++      dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 0, ubo2.gpu, kBytesUboRampa);
++      dkCmdBufBindTexture(cmd, DkStage_Fragment, 0, dkMakeTextureHandle(ranura_mid, 0));
++      dkCmdBufBindTexture(cmd, DkStage_Fragment, 1, dkMakeTextureHandle(ranura_tabla, 0));
++      dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
++    }
++  }
+   OlvidarEstado();
+   return true;
  }
  
  bool RenderDk::Presentar(rex::ui::Presenter* presentador, const TexturaSwap& swap, uint32_t ancho, uint32_t alto) {
@@ -11290,7 +11769,7 @@ index dcd46c7..c6c4f35 100644
    RexSwitchPerfCount(0);  // the profiler's "juego N fps"
    const uint64_t ahora = deko::AhoraNs();
    if (ultimo_swap_ns_) {
-@@ -1832,7 +4011,18 @@ bool RenderDk::Presentar(rex::ui::Presenter* presentador, const TexturaSwap& swa
+@@ -1832,7 +4235,18 @@ bool RenderDk::Presentar(rex::ui::Presenter* presentador, const TexturaSwap& swa
    // The front buffer is still in its render target (and the texture was not written): painted from there.
    const bool desde_destino = frontal_.pendiente && frontal_.base == base;
    const ImagenDk* origen = desde_destino ? frontal_.destino : TexturaResuelta(base);
@@ -11310,7 +11789,7 @@ index dcd46c7..c6c4f35 100644
      // Fallback: the Swap's frontbuffer address matched no resolved texture. Some titles (e.g. Halo 3) present
      // from an address the Swap's fetch constant does not point at, so the exact lookup finds nothing and the
      // screen stays black even though a frame was resolved. Show the most-recently written resolved frame
-@@ -1852,15 +4042,79 @@ bool RenderDk::Presentar(rex::ui::Presenter* presentador, const TexturaSwap& swa
+@@ -1852,15 +4266,82 @@ bool RenderDk::Presentar(rex::ui::Presenter* presentador, const TexturaSwap& swa
    } else if (presentador) {
      const uint32_t w = std::min(ancho ? ancho : ancho_origen, ancho_origen);
      const uint32_t h = std::min(alto ? alto : alto_origen, alto_origen);
@@ -11321,7 +11800,7 @@ index dcd46c7..c6c4f35 100644
 +    // PintarSalida in ampliador_plan_.
 +    uint32_t ancho_m = w, alto_m = h, ancho_cadena = 0, alto_cadena = 0;
 +    presentador->GetPaintSurfaceSize(ancho_cadena, alto_cadena);
-+    const uint32_t ampliador_pedido = uint32_t(std::clamp(REXCVAR_GET(xmow_ampliador), 0, 3));
++    const uint32_t ampliador_pedido = uint32_t(std::clamp(REXCVAR_GET(xmow_ampliador), 0, 4));
 +    const uint32_t nitidez = uint32_t(std::clamp(REXCVAR_GET(xmow_nitidez), 0, 100));
 +    const bool fxaa_activo = hooks_.Fxaa();
 +    uint32_t plan = 0;
@@ -11333,14 +11812,16 @@ index dcd46c7..c6c4f35 100644
 +        alto_m = alto_cadena;
 +      }
 +      const bool distinto = ancho_m != w || alto_m != h;
-+      if (ampliador_pedido == 1) {
-+        plan = distinto ? 1 : 0;
-+      } else if (ampliador_pedido == 2) {
-+        plan = nitidez > 0 ? 2 : (distinto ? 1 : 0);
++      // xmow 1050 (the lp2-nx menu): 1 bilinear, 2 bicubic (both only when the size changes), 3 CAS (also at the same
++      // size when sharpening), 4 FSR1 (EASU + RCAS).
++      if (ampliador_pedido == 1 || ampliador_pedido == 2) {
++        plan = distinto ? ampliador_pedido : 0;
++      } else if (ampliador_pedido == 3) {
++        plan = (nitidez > 0 || distinto) ? 3 : 0;
 +      } else if (distinto && uint64_t(ancho_m) * alto_m > uint64_t(w) * h) {
-+        plan = 3;
++        plan = 4;
 +      } else {
-+        plan = nitidez > 0 ? 2 : 0;  // FSR1 needs an output larger than the source: CAS at this size, or nothing
++        plan = nitidez > 0 ? 3 : 0;  // FSR1 needs an output larger than the source: CAS at this size, or nothing
 +      }
 +      // Memory guard: a guest output larger than the largest one allocated so far needs 3 more images (the mailbox);
 +      // with the free heap short of that plus a margin the upscaler stays off for the session.
@@ -11350,7 +11831,8 @@ index dcd46c7..c6c4f35 100644
 +        if (ampliador_sin_memoria_) {
 +          plan = 0;
 +        } else if (px > actual) {
-+          const uint64_t necesario = (px - actual) * 4 * 3 + (128ull << 20);
++          // xmow 1050: FSR1 also keeps its intermediate image (one more at the output's size).
++          const uint64_t necesario = (px - actual) * 4 * 3 + (plan == 4 ? px * 4 : 0) + (128ull << 20);
 +          const uint64_t libre = deko::MemoriaLibreHeap();
 +          if (libre < necesario) {
 +            ampliador_sin_memoria_ = true;
@@ -11371,7 +11853,7 @@ index dcd46c7..c6c4f35 100644
 +                             (uint64_t(ancho_m) << 16) | (uint64_t(alto_m) << 36) | (fxaa_activo ? (1ull << 56) : 0);
 +      if (clave != ampliador_anotado_) {
 +        ampliador_anotado_ = clave;
-+        static constexpr const char* kNombres[4] = {"off", "linear", "CAS", "FSR1 EASU"};
++        static constexpr const char* kNombres[5] = {"off", "bilinear", "bicubic", "CAS", "FSR1 EASU + RCAS"};
 +        REXLOG_INFO("[xmow upscaler] requested {} ({}), using {}: source {}x{} (rectangle {}x{}), output {}x{}, "
 +                    "sharpness {}{}",
 +                    ampliador_pedido, kNombres[ampliador_pedido], kNombres[plan], ancho_origen, alto_origen, w, h,
@@ -11393,7 +11875,7 @@ index dcd46c7..c6c4f35 100644
            MaterializarFrontal();
            fuente = TexturaResuelta(base);
          } else {
-@@ -1871,13 +4125,35 @@ bool RenderDk::Presentar(rex::ui::Presenter* presentador, const TexturaSwap& swa
+@@ -1871,13 +4352,35 @@ bool RenderDk::Presentar(rex::ui::Presenter* presentador, const TexturaSwap& swa
        pintado = fuente && PintarSalida(contexto.imagen(), contexto.ancho(), contexto.alto(), *fuente, w, h);
        CerrarTrabajo();  // submitted before returning, as RefreshGuestOutput requires
        return pintado;
@@ -11430,7 +11912,7 @@ index dcd46c7..c6c4f35 100644
    PerfilAlCambiarDeFotograma();
    if (pintado) {
      ++presentados_;
-@@ -1885,9 +4161,33 @@ bool RenderDk::Presentar(rex::ui::Presenter* presentador, const TexturaSwap& swa
+@@ -1885,9 +4388,33 @@ bool RenderDk::Presentar(rex::ui::Presenter* presentador, const TexturaSwap& swa
    EscribirLecturasTerminadas();
    CerrarFotogramaDeLaGuardiaDelCielo();
    SoltarTexturasSiHaceFalta();
@@ -11465,7 +11947,7 @@ index dcd46c7..c6c4f35 100644
  }
  
  // ---- The DKSH cache file and the report
-@@ -1900,9 +4200,10 @@ void RenderDk::GuardarCacheSiHaceFalta(bool ya) {
+@@ -1900,9 +4427,10 @@ void RenderDk::GuardarCacheSiHaceFalta(bool ya) {
    cache_sucia_ = false;
    cache_guardada_ns_ = ahora;
    // Serialized here (the ring thread owns the cache), written on another thread: ~2 MB to the SD card would be a
@@ -11479,7 +11961,7 @@ index dcd46c7..c6c4f35 100644
    auto escribir = [datos, entradas] {
      std::error_code error;
      const std::filesystem::path ruta = RutaCache();
-@@ -1935,6 +4236,29 @@ void RenderDk::GuardarCacheSiHaceFalta(bool ya) {
+@@ -1935,6 +4463,29 @@ void RenderDk::GuardarCacheSiHaceFalta(bool ya) {
    }
  }
  
@@ -11509,7 +11991,7 @@ index dcd46c7..c6c4f35 100644
  void RenderDk::InformePeriodico() {
    const uint64_t ahora = deko::AhoraNs();
    auto tomar = [&] {
-@@ -1951,12 +4275,31 @@ void RenderDk::InformePeriodico() {
+@@ -1951,12 +4502,31 @@ void RenderDk::InformePeriodico() {
      informe_lecturas_ = lecturas_escritas_;
      informe_gpu_ns_ = gpu_ns_;
      informe_gpu_trabajos_ = gpu_trabajos_;
@@ -11541,7 +12023,7 @@ index dcd46c7..c6c4f35 100644
      informe_intercambios_ = intercambios_;
      informe_restauraciones_ = restauraciones_;
      informe_cubos_ = cubos_refrescados_;
-@@ -1967,25 +4310,104 @@ void RenderDk::InformePeriodico() {
+@@ -1967,25 +4537,104 @@ void RenderDk::InformePeriodico() {
      informe_bandas_ = bandas_completadas_;
      informe_registros_empujados_ = registros_empujados_;
      informe_empujes_ = empujes_;
@@ -11647,7 +12129,7 @@ index dcd46c7..c6c4f35 100644
    X360_INFORME(
        "[deko3d] ultimos {:.0f} s: {:.1f} fotogramas/s, {:.0f} dibujos por fotograma ({} rechazados en total); GPU "
        "{:.2f} ms por fotograma ({} trabajos medidos); por fotograma: {:.1f} copias, {:.1f} borrados, {:.1f} barreras de transferencia, {:.2f} MB de subida (vertices, "
-@@ -2004,6 +4426,43 @@ void RenderDk::InformePeriodico() {
+@@ -2004,6 +4653,43 @@ void RenderDk::InformePeriodico() {
        (bytes_subidos_ - informe_bytes_subidos_) >> 20, lecturas_escritas_ - informe_lecturas_, n.trabajos,
        cambios_ranura_, n.bytes_comandos_max >> 10, n.bytes_imagenes >> 20, n.trozos_imagenes, aciertos_cache_,
        compilados_en_el_acto_, compilados_en_fondo_);
@@ -11691,7 +12173,7 @@ index dcd46c7..c6c4f35 100644
    const auto ms = [&](uint32_t c) { return double(gpu_categorias_ns_[c] - informe_categorias_[c]) / 1e6 / fotogramas; };
    X360_INFORME(
        "[deko3d] por fotograma: GPU sombras {:.2f} ms, escena {:.2f}, reflejo {:.2f}, 320 {:.2f}, menores {:.2f}, copias "
-@@ -2014,6 +4473,21 @@ void RenderDk::InformePeriodico() {
+@@ -2014,6 +4700,21 @@ void RenderDk::InformePeriodico() {
        double(nucleo_.NsEsperandoValla() - informe_espera_ns_) / 1e6 / fotogramas,
        double(borrados_saltados_ - informe_saltados_) / fotogramas,
        double(dibujos_z_temprana_ - informe_z_temprana_) / fotogramas);
@@ -11713,7 +12195,7 @@ index dcd46c7..c6c4f35 100644
    const auto us = [&](uint32_t e) { return dibujos ? double(ns_etapas_[e] - informe_etapas_[e]) / double(dibujos) / 1e3 : 0.0; };
    static constexpr const char* kFasesSm[3] = {"mirando", "APLICANDO", "apagada"};
    X360_INFORME(
-@@ -2038,6 +4512,157 @@ void RenderDk::InformePeriodico() {
+@@ -2038,6 +4739,157 @@ void RenderDk::InformePeriodico() {
        frontal_apagado_ ? "APAGADO por una lectura tardia" : "activo", double(bandas_completadas_ - informe_bandas_) / fotogramas,
        dibujos ? double(registros_empujados_ - informe_registros_empujados_) / double(dibujos) : 0.0,
        dibujos ? double(empujes_ - informe_empujes_) / double(dibujos) : 0.0);
@@ -11871,7 +12353,7 @@ index dcd46c7..c6c4f35 100644
    X360_INFORME(
        "[deko3d] comprobacion de texturas: por fotograma {:.2f} MB leidos para sus huellas, {:.2f} MB ahorrados por "
        "muestreo ({:.1f} recomprobaciones solo con la muestra), {:.1f} aplazadas por el presupuesto; muestreo {} ({} "
-@@ -2048,6 +4673,32 @@ void RenderDk::InformePeriodico() {
+@@ -2048,6 +4900,32 @@ void RenderDk::InformePeriodico() {
        double(huellas_aplazadas_ - informe_huellas_aplazadas_) / fotogramas,
        muestreo_huellas_ > 0 ? "activo" : muestreo_huellas_ == 0 ? "APAGADO" : "sin empezar", muestras_comprobadas_,
        muestras_distintas_, dibujos ? 100.0 * double(texturas_reusadas_ - informe_texturas_reusadas_) / double(dibujos) : 0.0);
@@ -11904,7 +12386,7 @@ index dcd46c7..c6c4f35 100644
    if (geometria_.activo()) {
      const deko::AlmacenGeometria::Estadisticas& g = geometria_.estadisticas();
      const deko::AlmacenGeometria::Estadisticas& a = informe_geometria_;
-@@ -2078,7 +4729,7 @@ void RenderDk::PerfilAlCambiarDeFotograma() {
+@@ -2078,7 +4956,7 @@ void RenderDk::PerfilAlCambiarDeFotograma() {
    if (perfilando_) {
      // The profiled frame ended: its works are read once the GPU has done them.
      perfilando_ = false;
@@ -11913,7 +12395,7 @@ index dcd46c7..c6c4f35 100644
    }
    if (perfil_pendiente_) {
      // Its last work is submitted (the frame closed it); its fence then is its own. Not while it is still the one
-@@ -2089,18 +4740,21 @@ void RenderDk::PerfilAlCambiarDeFotograma() {
+@@ -2089,18 +4967,21 @@ void RenderDk::PerfilAlCambiarDeFotograma() {
      InformeDelPerfil();
      perfil_pendiente_ = false;
      perfil_marcas_.clear();
@@ -11937,7 +12419,7 @@ index dcd46c7..c6c4f35 100644
    static constexpr const char* kCategorias[kGpuCategorias] = {"otros",   "sombras", "escena",  "reflejo",
                                                                "320",     "menores", "copias",  "borrados",
                                                                "escena sin Z", "hueco"};
-@@ -2117,7 +4771,7 @@ void RenderDk::InformeDelPerfil() {
+@@ -2117,7 +4998,7 @@ void RenderDk::InformeDelPerfil() {
    std::unordered_map<uint64_t, Pase> pases;
    std::unordered_map<const DkShader*, Suma> por_ps, por_vs;
    std::array<Suma, kGpuCategorias> por_categoria{};
@@ -11946,7 +12428,7 @@ index dcd46c7..c6c4f35 100644
    for (size_t i = 0; i < perfil_marcas_.size(); ++i) {
      uint64_t t0 = 0, t1 = 0;
      std::memcpy(&t0, perfil_cpu_ + i * 32 + 8, sizeof(t0));
-@@ -2125,6 +4779,7 @@ void RenderDk::InformeDelPerfil() {
+@@ -2125,6 +5006,7 @@ void RenderDk::InformeDelPerfil() {
      const double ns = t1 >= t0 ? double(t1 - t0) * deko::kNsPorUnidadGpu : 0.0;
      const MarcaPerfil& m = perfil_marcas_[i];
      if (m.repeticion) {
@@ -11954,7 +12436,7 @@ index dcd46c7..c6c4f35 100644
        continue;  // the repeat test's extra copy: not part of the frame
      }
      total += ns;
-@@ -2220,11 +4875,214 @@ void RenderDk::InformeDelPerfil() {
+@@ -2220,11 +5102,214 @@ void RenderDk::InformeDelPerfil() {
    };
    shaders(por_ps, "PS", 15);
    shaders(por_vs, "VS", 6);
@@ -12170,7 +12652,7 @@ index dcd46c7..c6c4f35 100644
  
  EstadisticasDibujos RenderDk::EstadisticasDeDibujos() const {
    EstadisticasDibujos e;
-@@ -2233,6 +5091,14 @@ EstadisticasDibujos RenderDk::EstadisticasDeDibujos() const {
+@@ -2233,6 +5318,14 @@ EstadisticasDibujos RenderDk::EstadisticasDeDibujos() const {
    e.texturas = texturas_.size();
    e.subidas_textura = texturas_subidas_;
    e.megas_texturas = bytes_texturas_ >> 20;
@@ -12185,7 +12667,7 @@ index dcd46c7..c6c4f35 100644
    for (const auto& [causa, veces] : causas_) {
      e.causas.emplace_back(causa, veces);
    }
-@@ -2286,4 +5152,413 @@ std::unique_ptr<DestinosNativos> CrearDestinosDeko3d(deko::ProveedorDeko3d* prov
+@@ -2286,4 +5379,413 @@ std::unique_ptr<DestinosNativos> CrearDestinosDeko3d(deko::ProveedorDeko3d* prov
    return std::make_unique<RenderDk>(*proveedor, memoria, hooks);
  }
  
@@ -12600,18 +13082,20 @@ index dcd46c7..c6c4f35 100644
 +
  }  // namespace rex::x360
 diff --git a/src/x360/deko/dibujos.cpp b/src/x360/deko/dibujos.cpp
-index e3fb6f1..4af84ce 100644
+index e3fb6f1..7fb61a4 100644
 --- a/src/x360/deko/dibujos.cpp
 +++ b/src/x360/deko/dibujos.cpp
-@@ -22,6 +22,7 @@
+@@ -21,7 +21,9 @@
+ #include <xxhash.h>
  
  #include <algorithm>
++#include <atomic>
  #include <cmath>
 +#include <cstdio>
  #include <cstring>
  
  #include <rex/ui/deko3d/compilador.h>
-@@ -49,6 +50,10 @@ REXCVAR_DEFINE_INT32(nfsmw_nativo_sombras_sesgo_constante, 0, "NFSMW",
+@@ -49,6 +51,10 @@ REXCVAR_DEFINE_INT32(nfsmw_nativo_sombras_sesgo_constante, 0, "NFSMW",
                       "Renderizador nativo (25/09, build 181): desplazamiento de profundidad constante en el mapa de "
                       "sombras, en miles de unidades de 24 bits (1 = 1000). 0 = sin constante. Se cambia en marcha")
      .range(0, 1000);
@@ -12622,11 +13106,11 @@ index e3fb6f1..4af84ce 100644
  REXCVAR_DEFINE_BOOL(nfsmw_nativo_saltar_invisibles, true, "NFSMW",
                      "Renderizador nativo (20/09): saltarse los dibujos que no pueden cambiar ni un pixel (mezcla que "
                      "copia el destino, o prueba de alfa con la funcion NUNCA)");
-@@ -56,6 +61,32 @@ REXCVAR_DEFINE_BOOL(nfsmw_nativo_sin_desenfoque, true, "NFSMW",
+@@ -56,6 +62,32 @@ REXCVAR_DEFINE_BOOL(nfsmw_nativo_sin_desenfoque, true, "NFSMW",
                      "Quitar el desenfoque radial de la composicion final. Son 7 de los 12 muestreos del "
                      "unico cuadrilatero a pantalla completa del posproceso (1,5-2,0 ms reales). Se pierde "
                      "el difuminado de los bordes al acelerar y con el NOS: la imagen queda mas nitida");
-+REXCVAR_DEFINE_INT32(nfsmw_dk_envio_parcial, 256, "NFSMW",
++REXCVAR_DEFINE_INT32(nfsmw_dk_envio_parcial, 0, "NFSMW",
 +                     "deko3d: cada N dibujos lo grabado del fotograma se envia ya a la GPU (Nucleo::EnviarParcial), para "
 +                     "que la GPU dibuje mientras la CPU sigue grabando. 0 = un solo envio por fotograma, como antes "
 +                     "(Gears of War 2: la GPU esperaba 9-18 ms por fotograma a que se cerrara el trabajo)")
@@ -12655,7 +13139,7 @@ index e3fb6f1..4af84ce 100644
  REXCVAR_DEFINE_BOOL(nfsmw_nativo_z_temprana, true, "NFSMW",
                      "Renderizador nativo (20/09): en los dibujos que prueban la profundidad pero NO la "
                      "escriben (humo, particulas, cristales, calcomanias), declarar EarlyFragmentTests en el "
-@@ -68,6 +99,31 @@ REXCVAR_DEFINE_BOOL(nfsmw_dk_constantes_por_diferencias, true, "NFSMW",
+@@ -68,6 +100,31 @@ REXCVAR_DEFINE_BOOL(nfsmw_dk_constantes_por_diferencias, true, "NFSMW",
                      "deko3d: las constantes de los shaders se mandan por diferencias (solo los registros que cambiaron, "
                      "dentro de la lista de comandos) en vez de copiar el bloque entero en cada dibujo. false = copiar")
      .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -12671,7 +13155,7 @@ index e3fb6f1..4af84ce 100644
 +                    "change) is sent as the identity code 0xFFF, so the vertex shader skips its remap loop (remapInput "
 +                    "returns its input; the loop would copy each component to its own place: the same values). false = "
 +                    "as 0.1.30. Live");
-+// xmow 1039 (0.1.33d): folded vertex shaders (rex/ui/deko3d/glsl.h PlegarEntradaVs; trabalho\0.1.33-shaders).
++// xmow 1039 (0.1.33d): folded vertex shaders (rex/ui/deko3d/glsl.h PlegarEntradaVs).
 +REXCVAR_DEFINE_BOOL(xmow_dk_vs_entrada_plegada, false, "XMOW",
 +                    "xmow 1039 (0.1.33d, TEST): a draw whose sixteen vertex remap codes go out as identity (0xFFF) uses "
 +                    "the vertex shader DKSH with remapInput and the texcoord swap folded away, when "
@@ -12687,10 +13171,16 @@ index e3fb6f1..4af84ce 100644
  REXCVAR_DEFINE_BOOL(nfsmw_nativo_sin_ps_sin_color, true, "NFSMW",
                      "Renderizador nativo (17/09, build 157): en los dibujos que no escriben ningun color, sin etapa de "
                      "fragmentos si el pixel shader no puede descartar pixeles");
-@@ -76,6 +132,19 @@ REXCVAR_DECLARE(bool, nfsmw_sombras_sin_vegetacion);
+@@ -76,6 +133,27 @@ REXCVAR_DECLARE(bool, nfsmw_sombras_sin_vegetacion);
  REXCVAR_DECLARE(bool, nfsmw_dk_perfil_barrera);
  REXCVAR_DECLARE(bool, nfsmw_dk_perfil_variantes);
  REXCVAR_DECLARE(bool, nfsmw_nativo_ps_solo_alfa);
++REXCVAR_DEFINE_BOOL(xmow_dk_neblina_escala, true, "XMOW",
++                    "deko3d: fog volume accumulation (PS 8305) drawn with the full-size viewport while the scene uses a "
++                    "ScreenPercentage below 100 is scaled to the scene size, so its two passes match (the shadow box, 15/12)");
++namespace rex::x360 {
++std::atomic<int32_t> g_xmow_porcentaje_escena{100};  // set by xmow_resolucao_interna.cpp
++}
 +REXCVAR_DECLARE(bool, xmow_dk_alto_por_retangulo);   // xmow 1017
 +REXCVAR_DECLARE(bool, xmow_dk_area_util_viewport);   // xmow 1017
 +REXCVAR_DECLARE(bool, xmow_dk_barreira_copia_seletiva);  // xmow 1035 (destinos.cpp)
@@ -12699,6 +13189,8 @@ index e3fb6f1..4af84ce 100644
 +REXCVAR_DECLARE(bool, xmow_dk_ahorro_por_dibujo);    // xmow 1024 (destinos.cpp)
 +REXCVAR_DECLARE(bool, xmow_dk_clamp_7e3);            // xmow 1024 (destinos.cpp)
 +REXCVAR_DECLARE(int32_t, xmow_dk_volcado_ps);        // xmow 1024 (destinos.cpp)
++REXCVAR_DECLARE(int32_t, xmow_diag_sombra);  // XMOW 14/12 (destinos.cpp)
++REXCVAR_DECLARE(int32_t, xmow_diag_saltar_ps);  // XMOW 14/12 (destinos.cpp)
 +REXCVAR_DECLARE(std::string, xmow_dk_volcado_ps_lista);  // xmow 1031 (destinos.cpp)
 +REXCVAR_DECLARE(bool, xmow_dk_volcado_pantalla);
 +REXCVAR_DECLARE(int32_t, xmow_dk_volcado_lineas);
@@ -12707,7 +13199,7 @@ index e3fb6f1..4af84ce 100644
  // deko3d only.
  REXCVAR_DEFINE_BOOL(nfsmw_dk_compilar_en_fondo, true, "NFSMW",
                      "deko3d: la variante exacta de un vertex shader que no esta en la cache se compila en segundo "
-@@ -83,6 +152,9 @@ REXCVAR_DEFINE_BOOL(nfsmw_dk_compilar_en_fondo, true, "NFSMW",
+@@ -83,6 +161,9 @@ REXCVAR_DEFINE_BOOL(nfsmw_dk_compilar_en_fondo, true, "NFSMW",
      .lifecycle(rex::cvar::Lifecycle::kInitOnly);
  
  namespace rex::x360 {
@@ -12717,7 +13209,7 @@ index e3fb6f1..4af84ce 100644
  namespace {
  
  namespace gr = rex::graphics;
-@@ -112,10 +184,17 @@ constexpr uint16_t kSwizzleParejaSombra = 0;    // kSwizzleRRRR (nfsmw_dk_textur
+@@ -112,10 +193,17 @@ constexpr uint16_t kSwizzleParejaSombra = 0;    // kSwizzleRRRR (nfsmw_dk_textur
  constexpr uint32_t kVarianteZTemprana = 1;
  constexpr uint32_t kVarianteResplandorNatural = 2;
  constexpr uint32_t kVarianteResplandorSuave = 4;
@@ -12736,7 +13228,7 @@ index e3fb6f1..4af84ce 100644
  constexpr uint32_t kUboBytesCompartidas = 31 * 16;
  constexpr uint32_t kTodasLasSalidas = ~0u;
  
-@@ -131,6 +210,11 @@ uint32_t EmpujarDiferencias(DkCmdBuf cmd, DkGpuAddr bloque, uint32_t tam_bloque,
+@@ -131,6 +219,11 @@ uint32_t EmpujarDiferencias(DkCmdBuf cmd, DkGpuAddr bloque, uint32_t tam_bloque,
    };
    uint32_t empujados = 0;
    const uint32_t fin = hasta / 16;
@@ -12748,7 +13240,7 @@ index e3fb6f1..4af84ce 100644
    for (uint32_t r = desde / 16; r < fin;) {
  #if defined(__aarch64__)
      // Four registers (64 bytes) at a time while they are all equal: most of the block does not change between draws.
-@@ -153,8 +237,22 @@ uint32_t EmpujarDiferencias(DkCmdBuf cmd, DkGpuAddr bloque, uint32_t tam_bloque,
+@@ -153,8 +246,22 @@ uint32_t EmpujarDiferencias(DkCmdBuf cmd, DkGpuAddr bloque, uint32_t tam_bloque,
        continue;
      }
      uint32_t f = r + 1;
@@ -12773,7 +13265,7 @@ index e3fb6f1..4af84ce 100644
      }
      const uint32_t bytes = (f - r) * 16;
      dkCmdBufPushConstants(cmd, bloque, tam_bloque, r * 16, bytes, actual + r * 4);
-@@ -166,6 +264,47 @@ uint32_t EmpujarDiferencias(DkCmdBuf cmd, DkGpuAddr bloque, uint32_t tam_bloque,
+@@ -166,6 +273,47 @@ uint32_t EmpujarDiferencias(DkCmdBuf cmd, DkGpuAddr bloque, uint32_t tam_bloque,
    return empujados;
  }
  
@@ -12821,7 +13313,7 @@ index e3fb6f1..4af84ce 100644
  // The per-fetch cache's slot: a multiply-xor mix of the six words of a texture fetch constant (it was an XXH3 call per
  // sampler per draw; the slot is checked against the whole words anyway).
  inline uint64_t ClaveFetch(const uint32_t* f) {
-@@ -181,6 +320,44 @@ inline uint64_t ClaveFetch(const uint32_t* f) {
+@@ -181,6 +329,44 @@ inline uint64_t ClaveFetch(const uint32_t* f) {
  
  // layout(early_fragment_tests) in the GLSL of a pixel shader: before its first declaration, after every preprocessor
  // line (SPIRV-Cross puts an #extension under #version, and no declaration may come before an #extension).
@@ -12866,7 +13358,7 @@ index e3fb6f1..4af84ce 100644
  void DeclararZTemprana(std::string& glsl) {
    size_t pos = glsl.find("\nlayout(");
    if (pos == std::string::npos) {
-@@ -266,9 +443,22 @@ void IndicesDe32(const uint8_t* datos, uint32_t cuenta, bool indices32, xenos::E
+@@ -266,9 +452,22 @@ void IndicesDe32(const uint8_t* datos, uint32_t cuenta, bool indices32, xenos::E
        std::memcpy(&crudo, datos + size_t(i) * 4, 4);
        v = xenos::GpuSwap(crudo, orden) & 0xFFFFFF;
      } else {
@@ -12892,7 +13384,7 @@ index e3fb6f1..4af84ce 100644
      }
      if (reinicio && v == indice_reinicio) {
        if constexpr (kEscribir) {
-@@ -392,6 +582,21 @@ DkBlendOp OperacionDe(uint32_t op) {
+@@ -392,6 +591,21 @@ DkBlendOp OperacionDe(uint32_t op) {
    }
  }
  
@@ -12914,7 +13406,7 @@ index e3fb6f1..4af84ce 100644
  template <class T>
  bool Iguales(const T& a, const T& b) {
    return std::memcmp(&a, &b, sizeof(T)) == 0;
-@@ -433,6 +638,13 @@ uint64_t RenderDk::ClaveEntrada(const PeticionDibujo& p) const {
+@@ -433,6 +647,13 @@ uint64_t RenderDk::ClaveEntrada(const PeticionDibujo& p) const {
  }
  
  const EntradaVerticesDk* RenderDk::EntradaDe(const PeticionDibujo& p) {
@@ -12928,7 +13420,7 @@ index e3fb6f1..4af84ce 100644
    if (entrada_generacion_ == p.generacion_vs && entrada_vs_ == p.vs) {
      return entrada_actual_;
    }
-@@ -451,11 +663,23 @@ const EntradaVerticesDk* RenderDk::EntradaDe(const PeticionDibujo& p) {
+@@ -451,11 +672,23 @@ const EntradaVerticesDk* RenderDk::EntradaDe(const PeticionDibujo& p) {
      return nullptr;
    }
    entrada_actual_ = entrada.get();
@@ -12955,7 +13447,7 @@ index e3fb6f1..4af84ce 100644
    }
    return entrada_actual_;
  }
-@@ -499,8 +723,35 @@ bool RenderDk::CalcularEntrada(const PeticionDibujo& p, EntradaVerticesDk& entra
+@@ -499,8 +732,35 @@ bool RenderDk::CalcularEntrada(const PeticionDibujo& p, EntradaVerticesDk& entra
      const uint32_t formato = (d1 >> 16) & 0x3F;
      const uint32_t zancada = (d2 & 0xFF) * 4;
      const int32_t offset = (int32_t(d2 << 1) >> 9) * 4;
@@ -12992,7 +13484,7 @@ index e3fb6f1..4af84ce 100644
        Avisar(22, "elemento de vertices sin ubicacion libre en el shader: se omite");
        continue;
      }
-@@ -536,15 +787,35 @@ bool RenderDk::CalcularEntrada(const PeticionDibujo& p, EntradaVerticesDk& entra
+@@ -536,15 +796,35 @@ bool RenderDk::CalcularEntrada(const PeticionDibujo& p, EntradaVerticesDk& entra
      a.offset = uint32_t(offset);
      a.size = tamano;
      a.type = tipo;
@@ -13032,7 +13524,7 @@ index e3fb6f1..4af84ce 100644
      entrada.estado_bufers[b] = {entrada.enlaces[b].zancada, 0};
    }
    return true;
-@@ -635,19 +906,23 @@ uint32_t RenderDk::CalcularEncuadre(const uint32_t* r, uint32_t vte, bool sin_re
+@@ -635,19 +915,23 @@ uint32_t RenderDk::CalcularEncuadre(const uint32_t* r, uint32_t vte, bool sin_re
  
  // ---- Render targets of a draw. Nothing to close or open: binding others is all a pass change costs.
  
@@ -13059,7 +13551,7 @@ index e3fb6f1..4af84ce 100644
      if (!imagenes[4]) {
        return Rechazar(41, "no hay destino de profundidad");
      }
-@@ -660,7 +935,21 @@ bool RenderDk::EmpezarPase(const uint64_t claves[5], uint32_t pitch) {
+@@ -660,7 +944,21 @@ bool RenderDk::EmpezarPase(const uint64_t claves[5], uint32_t pitch) {
        RestaurarContenido(*imagen, false);
      }
    }
@@ -13082,7 +13574,7 @@ index e3fb6f1..4af84ce 100644
    // Creating a target records its first clear and forgets the emitted state: the binding comes after.
    uint32_t ancho = UINT32_MAX, alto = UINT32_MAX;
    DkImageView vistas[4];
-@@ -669,6 +958,14 @@ bool RenderDk::EmpezarPase(const uint64_t claves[5], uint32_t pitch) {
+@@ -669,6 +967,14 @@ bool RenderDk::EmpezarPase(const uint64_t claves[5], uint32_t pitch) {
    for (uint32_t i = 0; i < 4; ++i) {
      if (imagenes[i]) {
        dkImageViewDefaults(&vistas[n], &imagenes[i]->imagen);
@@ -13097,7 +13589,7 @@ index e3fb6f1..4af84ce 100644
        colores[n] = &vistas[n];
        ++n;
        ancho = std::min(ancho, imagenes[i]->ancho);
-@@ -686,9 +983,10 @@ bool RenderDk::EmpezarPase(const uint64_t claves[5], uint32_t pitch) {
+@@ -686,9 +992,10 @@ bool RenderDk::EmpezarPase(const uint64_t claves[5], uint32_t pitch) {
    const bool borrar_z = imagenes[4] && imagenes[4]->borrado_pendiente;
    MarcarGpu(borrar_z ? kGpuBorrados : categoria);
    DkCmdBuf cmd = nucleo_.comandos();
@@ -13109,7 +13601,7 @@ index e3fb6f1..4af84ce 100644
    bool borrado = false;
    for (uint32_t i = 0, indice = 0; i < 4; ++i) {
      if (imagenes[i]) {
-@@ -742,6 +1040,7 @@ void RenderDk::EmitirCieloPendiente() {
+@@ -742,6 +1049,7 @@ void RenderDk::EmitirCieloPendiente() {
    }
    cielo_pendiente_ = false;
    ++cielo_emitidos_;
@@ -13117,7 +13609,7 @@ index e3fb6f1..4af84ce 100644
    const CieloDk& c = cielo_;
    const Grabado& e = c.estado;
    DkCmdBuf cmd = nucleo_.comandos();
-@@ -777,6 +1076,7 @@ void RenderDk::EmitirCieloPendiente() {
+@@ -777,6 +1085,7 @@ void RenderDk::EmitirCieloPendiente() {
    dkCmdBufBindVtxBufferState(cmd, e.entrada->estado_bufers.data(), uint32_t(e.entrada->enlaces.size()));
    if (e.n_texturas) {
      dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, e.texturas.data(), e.n_texturas);
@@ -13125,7 +13617,7 @@ index e3fb6f1..4af84ce 100644
    }
    dkCmdBufBindUniformBuffer(cmd, DkStage_Vertex, 0, e.ubo[0], kUboBytesVs);
    dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 1, e.ubo[1], kUboBytesPs);
-@@ -795,6 +1095,8 @@ void RenderDk::EmitirCieloPendiente() {
+@@ -795,6 +1104,8 @@ void RenderDk::EmitirCieloPendiente() {
    // The next draw emits all of its own state again; the pass stays bound. What it compares without g_.valido (the
    // shaders and the uniform buffers) is what the sky left bound.
    g_.valido = false;
@@ -13134,7 +13626,7 @@ index e3fb6f1..4af84ce 100644
    g_.vs = e.vs;
    g_.ps = e.ps;
    std::copy(std::begin(e.ubo), std::end(e.ubo), std::begin(g_.ubo));
-@@ -836,39 +1138,141 @@ RenderDk::InfoShader& RenderDk::InfoDe(const EntradaShader& entrada) {
+@@ -836,39 +1147,141 @@ RenderDk::InfoShader& RenderDk::InfoDe(const EntradaShader& entrada) {
      info.huella = deko::HuellaSpirv(espirv);
      info.mascara = deko::MascaraEspecializacion(espirv);
    }
@@ -13289,7 +13781,7 @@ index e3fb6f1..4af84ce 100644
        shader.reset();
      }
      const DkShader* puntero = shader.get();
-@@ -888,104 +1292,342 @@ const DkShader* RenderDk::ShaderDe(const EntradaShader& entrada, uint32_t especi
+@@ -888,104 +1301,342 @@ const DkShader* RenderDk::ShaderDe(const EntradaShader& entrada, uint32_t especi
          }
        }
        datos_shaders_[puntero] = datos;
@@ -13674,7 +14166,7 @@ index e3fb6f1..4af84ce 100644
    if (fallidas) {
      REXLOG_WARN("[deko3d] {} compilaciones en segundo plano fallidas (se sigue con la variante completa)", fallidas);
    }
-@@ -994,12 +1636,73 @@ void RenderDk::RecogerCompilaciones() {
+@@ -994,12 +1645,73 @@ void RenderDk::RecogerCompilaciones() {
  // ---- The draw
  
  bool RenderDk::Dibujar(const PeticionDibujo& p) {
@@ -13748,7 +14240,7 @@ index e3fb6f1..4af84ce 100644
    // Stage times (ns_etapas_), without the waits for the GPU that may happen inside a stage.
    uint64_t marca_etapa = inicio_ns, espera_etapa = espera_inicio_ns;
    auto cortar_etapa = [&](uint32_t etapa) {
-@@ -1059,6 +1762,11 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1059,6 +1771,11 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
      case 13:
        primitiva = DkPrimitive_Quads;  // native (the Vulkan backend makes triangle lists of them)
        break;
@@ -13760,7 +14252,7 @@ index e3fb6f1..4af84ce 100644
      default:
        return Rechazar(100 + tipo, "tipo de primitiva todavia no soportado");
    }
-@@ -1085,6 +1793,8 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1085,6 +1802,8 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
                                            gr::XE_GPU_REG_RB_BLENDCONTROL2, gr::XE_GPU_REG_RB_BLENDCONTROL3};
    uint64_t claves[5] = {};
    uint32_t mascaras = 0;
@@ -13769,7 +14261,7 @@ index e3fb6f1..4af84ce 100644
    bool hay_destino = false;
    for (uint32_t i = 0; i < 4; ++i) {
      const uint32_t mascara = (mascara_registro >> (i * 4)) & 0xF;
-@@ -1093,17 +1803,59 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1093,17 +1812,59 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
      }
      const uint32_t info = r[kInfoColor[i]];
      const uint32_t formato = (info >> 16) & 0xF;
@@ -13832,7 +14324,7 @@ index e3fb6f1..4af84ce 100644
    if (saltar_invisibles && mascaras) {
      const uint32_t control_color = r[gr::XE_GPU_REG_RB_COLORCONTROL];
      const bool alfa_nunca = ((control_color >> 3) & 0x1) && (control_color & 0x7) == 0;
-@@ -1133,7 +1885,7 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1133,7 +1894,7 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
    if (!mascaras && ps) {
      const uint32_t control_color = r[gr::XE_GPU_REG_RB_COLORCONTROL];
      const bool prueba_alfa = ((control_color >> 3) & 0x1) && (control_color & 0x7) != 7;
@@ -13841,7 +14333,7 @@ index e3fb6f1..4af84ce 100644
      if (!prueba_alfa && !ps->descarta && !(ps->salidas & 0x10)) {
        if (sin_ps_sin_color) {
          ps = nullptr;
-@@ -1152,6 +1904,44 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1152,6 +1913,44 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
      return true;  // writes nothing visible
    }
    const bool destino_sombras = pitch >= 1600 && claves[4] && !claves[0] && !claves[1] && !claves[2] && !claves[3];
@@ -13886,7 +14378,7 @@ index e3fb6f1..4af84ce 100644
  
    // --- Depth bias (GetPreferredFacePolygonOffset and command_processor.cpp's scale, as the Vulkan backend)
    const uint32_t desplazamiento = r[gr::XE_GPU_REG_VGT_INDX_OFFSET] & 0xFFFFFF;
-@@ -1174,10 +1964,34 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1174,10 +1973,34 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
                                                  ? float(uint32_t(1) << 24)
                                                  : float((uint32_t(1) << 24) - 1)),
                      escala_sesgo * (1.0f / 16.0f)};
@@ -13922,7 +14414,7 @@ index e3fb6f1..4af84ce 100644
    const bool con_sesgo = sesgo[0] != 0.0f || sesgo[1] != 0.0f;
  
    // --- Vertex range and indices
-@@ -1193,6 +2007,7 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1193,6 +2016,7 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
    xenos::Endian indices_orden = xenos::Endian::kNone;
    uint32_t indice_reinicio = 0;
    deko::AlmacenGeometria::Resultado indices_almacen{};
@@ -13930,7 +14422,7 @@ index e3fb6f1..4af84ce 100644
    if (fuente == uint32_t(xenos::SourceSelect::kDMA)) {
      const uint32_t tamano = r[gr::XE_GPU_REG_VGT_DMA_SIZE];
      const auto orden = static_cast<xenos::Endian>(tamano >> 30);
-@@ -1209,36 +2024,76 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1209,36 +2033,76 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
      indices_de_16 = !indices32 && !reinicio && !desplazamiento &&
                      (orden == xenos::Endian::k8in16 || orden == xenos::Endian::kNone);
      const bool girar = orden == xenos::Endian::k8in16;
@@ -14034,7 +14526,7 @@ index e3fb6f1..4af84ce 100644
    } else {
      vmin = desplazamiento;
      vmax = desplazamiento + cuenta - 1;
-@@ -1266,12 +2121,21 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1266,12 +2130,21 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
      const uint64_t direccion = uint64_t(d0 & 0x1FFFFFFC);
      const uint64_t disponibles = uint64_t((d1 >> 2) & 0xFFFFFF) * 4;
      const uint64_t inicio = uint64_t(vmin) * enlace.zancada;
@@ -14058,19 +14550,23 @@ index e3fb6f1..4af84ce 100644
        return Rechazar(12, "vertices fuera de la memoria");
      }
      origenes[b] = {memoria_->TranslatePhysical(uint32_t(direccion + inicio)), static_cast<xenos::Endian>(d1 & 0x3),
-@@ -1293,7 +2157,11 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1293,7 +2166,14 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
    // and nothing about textures changed since (same work, same texture generation, every answer still valid, no
    // read of the cars' shadow texture, whose reads feed the shadow minimum's guard).
    bool texturas_reusadas = false;
+-  if (ps && texturas_previas_.ps == ps && texturas_previas_.trabajo == trabajo_ &&
++  // XMOW 14/12 (shadow boxes, xmow_diag_sombra): the shadow projection (PS 12264) gets the pieces the PS dump changed.
++  const int32_t diag_sombra = ps && ps->numero == 12264 ? REXCVAR_GET(xmow_diag_sombra) : 0;
++  const bool sin_reuso = (diag_sombra & 4) != 0;
 +  // xmow 1023 (xmow_dk_identidad_texturas): the game textures' probes run once per frame, in the per-fetch cache below;
 +  // the previous draw's answer is reused within its frame only.
 +  const bool identidad = REXCVAR_GET(xmow_dk_identidad_texturas);
-   if (ps && texturas_previas_.ps == ps && texturas_previas_.trabajo == trabajo_ &&
++  if (ps && !sin_reuso && texturas_previas_.ps == ps && texturas_previas_.trabajo == trabajo_ &&
 +      (!identidad || texturas_previas_.fotograma == fotograma_) &&
        texturas_previas_.generacion == generacion_texturas_ && fotograma_ <= texturas_previas_.valido_hasta &&
        !texturas_previas_.toca_coches && texturas_previas_.dir_coches == dir_coches) {
      bool iguales = true;
-@@ -1319,19 +2187,52 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1319,19 +2199,52 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
    }
    uint64_t valido_minimo = UINT64_MAX;
    bool toca_coches = false;
@@ -14101,7 +14597,7 @@ index e3fb6f1..4af84ce 100644
 +      // cube) a cube declaration of the same fetch constant left here, and the other way round.
 +      const uint32_t clase = VaciaDe(sampler.tipo);
 +      const bool misma_clase = cache.clase == clase || !cubo_desde_2d;
-+      bool vale = fotograma_ <= cache.valido_hasta && cache.generacion == generacion_texturas_ && misma_clase &&
++      bool vale = !sin_reuso && fotograma_ <= cache.valido_hasta && cache.generacion == generacion_texturas_ && misma_clase &&
 +                  std::memcmp(cache.fetch.data(), fetch, sizeof(cache.fetch)) == 0;
 +      // xmow 1023: a game texture kept from an earlier frame is probed (SondaCambio, at most once per frame each); if
 +      // its guest bytes changed, PrepararTextura checks it whole now.
@@ -14125,7 +14621,7 @@ index e3fb6f1..4af84ce 100644
          cache.valido_hasta = valido_hasta;
          cache.sampler = SamplerDe(fetch, puntual);
          cache.ranura = ranura;
-@@ -1339,6 +2240,8 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1339,6 +2252,8 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
          cache.alto = alto;
          cache.fotograma = fotograma_;
          cache.generacion = generacion_texturas_;
@@ -14134,7 +14630,7 @@ index e3fb6f1..4af84ce 100644
          std::memcpy(cache.fetch.data(), fetch, sizeof(cache.fetch));
        }
        valido_minimo = std::min(valido_minimo, cache.valido_hasta);
-@@ -1377,6 +2280,7 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1377,6 +2292,7 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
      texturas_previas_.trabajo = trabajo_;
      texturas_previas_.generacion = generacion_texturas_;
      texturas_previas_.valido_hasta = valido_minimo;
@@ -14142,10 +14638,27 @@ index e3fb6f1..4af84ce 100644
      texturas_previas_.toca_coches = toca_coches || sombra_minimo_dibujo;
      texturas_previas_.dir_coches = dir_coches;
      std::memcpy(texturas_previas_.fetch.data(), r + kRegFetch, sizeof(uint32_t) * 96);
-@@ -1387,6 +2291,70 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1387,6 +2303,89 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
    }
  
    cortar_etapa(1);
++  if (diag_sombra & 8) {
++    return true;  // XMOW 14/12: the projection is not drawn
++  }
++  // XMOW 14/12 (shadow boxes, test M: the box stays with PS 12264 skipped): which pixel shader draws it.
++  // Up to 99999 = that PS everywhere; VS * 100000 + PS = only with that VS (test N: PS 778 everywhere stops the frames).
++  if (const int32_t saltar = REXCVAR_GET(xmow_diag_saltar_ps); saltar != 0 && ps && int32_t(ps->numero) == saltar % 100000 &&
++                                                                (saltar < 100000 || int32_t(p.vs->numero) == saltar / 100000)) {
++    return true;
++  }
++  if (diag_sombra & 1) {
++    Barrera(DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | DkInvalidateFlags_Descriptors,
++            kBaInicio);
++  }
++  if (diag_sombra & 2) {
++    OlvidarEstado();
++    g_.pase_valido = false;
++  }
 +  // xmow 1024 (xmow_dk_volcado_ps): in a dumped frame, the first draw of that pixel shader dumps every texture it
 +  // samples (resolved ones from their image, game textures from the per-fetch cache's answer). Before the upload space
 +  // is checked: the dump's copies reserve their own.
@@ -14154,8 +14667,10 @@ index e3fb6f1..4af84ce 100644
 +  if (volcando_ && ps) {
 +    const bool pantalla = cuenta <= 6 && REXCVAR_GET(xmow_dk_volcado_pantalla);
 +    const bool listado = VolcadoPsListado(ps->numero);
-+    if ((listado || pantalla) &&
-+        std::find(volcado_ps_hechos_.begin(), volcado_ps_hechos_.end(), ps->numero) == volcado_ps_hechos_.end() &&
++    // XMOW 14/12 (shadow boxes): a listed PS dumps its inputs at EVERY draw of the frame (up to 8 of each), not only
++    // the first: the 6 shadow projections (PS 12264) of a frame each read the map resolved into 13A58000 just before.
++    const size_t veces = size_t(std::count(volcado_ps_hechos_.begin(), volcado_ps_hechos_.end(), ps->numero));
++    if ((listado || pantalla) && (listado ? veces < 8 : veces == 0) &&
 +        (listado || volcado_ps_hechos_.size() < 24)) {
 +      volcado_ps_hechos_.push_back(ps->numero);
 +      if (ps->numero == uint32_t(REXCVAR_GET(xmow_dk_volcado_ps))) {
@@ -14213,7 +14728,7 @@ index e3fb6f1..4af84ce 100644
    // --- Upload space for everything this draw needs from here on, all in one slot
    const uint32_t bytes_indices =
        con_indices && !indices_almacen.gpu ? (indices_de_16 ? n_indices * 2 : n_indices * 4) : 0;
-@@ -1402,9 +2370,15 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1402,9 +2401,15 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
      CambiarDeRanura();
    }
  
@@ -14232,7 +14747,22 @@ index e3fb6f1..4af84ce 100644
        return false;
      }
    }
-@@ -1436,7 +2410,16 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1433,10 +2438,31 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+   if (vacio) {
+     return true;  // empty viewport or scissor
+   }
++  // XMOW 15/12 (the shadow box): UE3 draws the 2 fog volume passes into the 640x360 buffer, the first scaled to the scene's ScreenPercentage and the second at full size; the apply pass (PS 5633) subtracts them, so the silhouette became a solid box. Full-size 8305 draws are scaled to the scene size.
++  if (ps && ps->numero == 8305 && REXCVAR_GET(xmow_dk_neblina_escala)) {
++    const int32_t por = rex::x360::g_xmow_porcentaje_escena.load(std::memory_order_relaxed);
++    const float s = float(por) * 0.01f;
++    if (por > 0 && por < 100 && std::abs(viewport[2]) > float(pitch) * (1.0f + s) * 0.5f) {
++      viewport[0] *= s; viewport[1] *= s; viewport[2] *= s; viewport[3] *= s;
++      tijera.x = uint32_t(tijera.x * s); tijera.y = uint32_t(tijera.y * s);
++      tijera.width = uint32_t(tijera.width * s + 0.999f); tijera.height = uint32_t(tijera.height * s + 0.999f);
++      static uint32_t avisos = 0;
++      if (avisos < 4) { ++avisos; REXLOG_INFO("[xmow] fog volume pass scaled to the scene ({}%)", por); }
++    }
++  }
    // The useful area of the bound targets: nothing is drawn below the scissor. If this draw reaches rows the last
    // clear of a target left as they were, they are cleared first (nfsmw_dk_borrar_area_util).
    {
@@ -14250,7 +14780,7 @@ index e3fb6f1..4af84ce 100644
      for (uint32_t i = 0, indice = 0; i < 4; ++i) {
        if (ImagenDk* imagen = imagenes_pase_[i]) {
          CompletarBanda(*imagen, hasta, true, indice++);
-@@ -1450,7 +2433,7 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1450,7 +2476,7 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
    // --- Specialization and shared constants
    uint32_t especializacion = entrada->especializacion;
    static const bool inv_tamano = REXCVAR_GET(nfsmw_nativo_inv_tamano_tex);
@@ -14259,7 +14789,7 @@ index e3fb6f1..4af84ce 100644
    if (inv_tamano) {
      especializacion |= kSpecInvTamanoTex;
    }
-@@ -1496,9 +2479,33 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1496,9 +2522,33 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
      const bool estencil = control_profundidad & 0x1;
      const bool ps_escribe_z = ps->salidas & 0x10;
      const bool tardio = (especializacion & 0x2) || ps->descarta || ps_escribe_z;
@@ -14294,7 +14824,7 @@ index e3fb6f1..4af84ce 100644
      }
    }
    compartidas[64] = (r[kRegBooleanos] & 0xFFFF) | ((r[kRegBooleanos + 4] & 0xFFFF) << 16);
-@@ -1510,7 +2517,34 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1510,7 +2560,34 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
    std::memcpy(&compartidas[68], &umbral_alfa, sizeof(umbral_alfa));
    compartidas[69] = funcion_alfa;
    std::memcpy(&compartidas[70], ndc, sizeof(ndc));
@@ -14330,7 +14860,7 @@ index e3fb6f1..4af84ce 100644
  
    // --- The deferred sky (nfsmw_nativo_cielo_aplazado; the Vulkan path's criteria, explained there). The dome is the
    // sky's pixel shader, opaque, testing depth without writing it, no stencil, 480 indices, the first draw of the
-@@ -1541,17 +2575,92 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1541,17 +2618,92 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
        REXLOG_WARN("[deko3d] cielo: la guardia ve {} domos en el MISMO fotograma; no se aplaza nada en la sesion",
                    cielo_guardia_en_fotograma_);
      }
@@ -14426,7 +14956,7 @@ index e3fb6f1..4af84ce 100644
    if (!vs || !fs) {
      return Rechazar(60, "shader sin DKSH");
    }
-@@ -1731,6 +2840,7 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1731,6 +2883,7 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
      dkCmdBufBindTextures(cmd, DkStage_Fragment, 0, texturas.data(), n_texturas);
      std::copy(texturas.begin(), texturas.begin() + n_texturas, g_.texturas.begin());
      g_.n_texturas = std::max(g_.n_texturas, n_texturas);
@@ -14434,7 +14964,7 @@ index e3fb6f1..4af84ce 100644
    }
    g_.valido = true;
  
-@@ -1739,6 +2849,61 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1739,6 +2892,61 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
    std::array<DkBufExtents, 16> bufers{};
    for (size_t b = 0; b < entrada->enlaces.size(); ++b) {
      const Origen& origen = origenes[b];
@@ -14496,7 +15026,7 @@ index e3fb6f1..4af84ce 100644
      // Kept from an earlier frame with the same content (or kept now, the second time it is seen unchanged).
      if (geometria_.activo()) {
        const deko::AlmacenGeometria::Resultado en_almacen = geometria_.Buscar(
-@@ -1770,8 +2935,125 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1770,8 +2978,125 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
    // buffers near the end of a command memory piece, up to n - 1 words land in the next piece, the next command
    // overwrites them and the GPU reads that command's header as data (the console's GPU method error of 2026-10-09,
    // HowToDeko3d.md, section 6, item 17). With one buffer, the 5 reserved words leave room for the sixth.
@@ -14624,7 +15154,7 @@ index e3fb6f1..4af84ce 100644
    }
    cortar_etapa(3);
    DkGpuAddr dir_indices = 0;
-@@ -1785,7 +3067,9 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1785,7 +3110,9 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
          return Rechazar(13, "sin sitio en el anillo de subida");
        }
        uint32_t minimo, maximo;
@@ -14635,7 +15165,7 @@ index e3fb6f1..4af84ce 100644
          IndicesDe16<true>(indices_datos, n_indices, reinterpret_cast<uint16_t*>(s.cpu),
                            indices_orden == xenos::Endian::k8in16, minimo, maximo);
        } else {
-@@ -1794,10 +3078,20 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1794,10 +3121,20 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
        }
        dir_indices = s.gpu;
      }
@@ -14658,7 +15188,7 @@ index e3fb6f1..4af84ce 100644
    if (por_diferencias && !es_cielo) {
      constexpr uint32_t kBloqueCompartidas = 512;  // dkCmdBufPushConstants wants the block size in 256-byte steps
      if (bloques_trabajo_ != trabajo_) {
-@@ -1822,7 +3116,9 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1822,7 +3159,9 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
        bloque_ps_generacion_ = p.generacion_constantes_ps;
        bloque_vs_cubierto_ = kUboBytesVs;
        bloque_ps_cubierto_ = kUboBytesPs;
@@ -14669,7 +15199,7 @@ index e3fb6f1..4af84ce 100644
        // What changed since what was pushed, within what this draw's shaders read.
        if (bloque_vs_generacion_ != p.generacion_constantes_vs) {
          bloque_vs_generacion_ = p.generacion_constantes_vs;
-@@ -1846,6 +3142,19 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1846,6 +3185,19 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
        }
        registros_empujados_ += EmpujarDiferencias(cmd, bloque_compartidas_, kBloqueCompartidas, compartidas,
                                                   sombra_compartidas_.data(), 0, sizeof(compartidas), empujes_);
@@ -14689,7 +15219,7 @@ index e3fb6f1..4af84ce 100644
      }
      if (bloque_vs_ != g_.ubo[0]) {
        dkCmdBufBindUniformBuffer(cmd, DkStage_Vertex, 0, bloque_vs_, kUboBytesVs);
-@@ -1925,9 +3234,12 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1925,9 +3277,12 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
      cielo_.indices_de_16 = indices_de_16;
      cielo_.indices = dir_indices;
      cielo_.primitiva = primitiva;
@@ -14704,7 +15234,7 @@ index e3fb6f1..4af84ce 100644
      cielo_pendiente_ = true;
      ++cielo_aplazados_;
    } else {
-@@ -1983,17 +3295,28 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -1983,17 +3338,28 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
        }
        if (marcar) {
          if (barrera) {
@@ -14713,13 +15243,13 @@ index e3fb6f1..4af84ce 100644
          }
 -        dkCmdBufReportCounter(cmd, DkCounter_Timestamp, marca_vez);
 +        XmowReportCounter(cmd, DkCounter_Timestamp, marca_vez);
-       }
++      }
 +      if (primitiva == DkPrimitive_Points) {
 +        // PA_SU_POINT_SIZE: half height (bits 0-15) and half width (16-31) in 12.4 fixed point.
 +        const uint32_t tam = r[gr::XE_GPU_REG_PA_SU_POINT_SIZE];
 +        const float lado = float(std::max(tam & 0xFFFF, tam >> 16)) * (2.0f / 16.0f);
 +        dkCmdBufSetPointSize(cmd, lado > 0.0f ? lado : 1.0f);
-+      }
+       }
 +      // 0.1.33c: ONE TRIANGLE (diagnostic) keeps the state and draws the first triangle only.
 +      const uint32_t tope_1t = primitiva == DkPrimitive_Quads ? 4u : 3u;
 +      if (p.un_triangulo) ++c1039_.un_triangulo;
@@ -14737,7 +15267,7 @@ index e3fb6f1..4af84ce 100644
          perfil_marcas_.push_back({vs, fs, g_.pase_serie, categoria_pase_, g_.pase_ancho, g_.pase_alto, claves[0],
                                    claves[4], elementos, std::abs(viewport[2]), std::abs(viewport[3]), tijera.width,
                                    tijera.height, mascaras, control_profundidad, tex0_ancho, tex0_alto, tex0_formato,
-@@ -2009,7 +3332,9 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -2009,7 +3375,9 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
      // The first variant draw of a shader: its pixel constants 0-16 once (the downsample's tap offsets).
      if (variantes && ps && constantes_registradas_.insert(fs).second) {
        std::string c;
@@ -14748,7 +15278,7 @@ index e3fb6f1..4af84ce 100644
          float v[4];
          std::memcpy(v, r + kRegConstantesPs + i * 4, sizeof(v));
          c += fmt::format(" c{}=({:.5g},{:.5g},{:.5g},{:.5g})", i, v[0], v[1], v[2], v[3]);
-@@ -2018,10 +3343,286 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
+@@ -2018,10 +3386,286 @@ bool RenderDk::Dibujar(const PeticionDibujo& p) {
      }
      ++dibujos_en_pase_;
    }
@@ -16235,55 +16765,3 @@ index 8118904..eb06507 100644
    }
  }
  
-diff --git a/include/rex/filesystem/devices/host_path_entry.h b/include/rex/filesystem/devices/host_path_entry.h
-index 4766051..b764840 100644
---- a/include/rex/filesystem/devices/host_path_entry.h
-+++ b/include/rex/filesystem/devices/host_path_entry.h
-@@ -20,6 +20,13 @@ namespace rex::filesystem {
- 
- class HostPathDevice;
- 
-+// XMOW zh (01/12): lets the app serve another host file in place of a game file (the Chinese text and font are
-+// generated next to the NRO). Called for every file entry as the tree is built; return true and fill *out to swap
-+// it. The size of the entry is taken from the new file. nullptr = off.
-+using HostPathRedirect = bool (*)(std::string_view guest_path, const std::filesystem::path& host_path,
-+                                  std::filesystem::path* out);
-+extern HostPathRedirect g_host_path_redirect;
-+
- class HostPathEntry : public Entry {
-  public:
-   HostPathEntry(Device* device, Entry* parent, const std::string_view path,
-diff --git a/src/filesystem/devices/host_path_entry.cpp b/src/filesystem/devices/host_path_entry.cpp
-index 8b903f0..674c25b 100644
---- a/src/filesystem/devices/host_path_entry.cpp
-+++ b/src/filesystem/devices/host_path_entry.cpp
-@@ -22,6 +22,8 @@
- 
- namespace rex::filesystem {
- 
-+HostPathRedirect g_host_path_redirect = nullptr;
-+
- HostPathEntry::HostPathEntry(Device* device, Entry* parent, const std::string_view path,
-                              const std::filesystem::path& host_path)
-     : Entry(device, parent, path), host_path_(host_path) {}
-@@ -32,7 +34,19 @@ HostPathEntry* HostPathEntry::Create(Device* device, Entry* parent,
-                                      const std::filesystem::path& full_path,
-                                      rex::filesystem::FileInfo file_info) {
-   auto path = rex::string::utf8_join_guest_paths(parent->path(), rex::path_to_utf8(file_info.name));
--  auto entry = new HostPathEntry(device, parent, path, full_path);
-+  std::filesystem::path real_path = full_path;
-+  if (g_host_path_redirect && file_info.type != rex::filesystem::FileInfo::Type::kDirectory) {
-+    std::filesystem::path other;
-+    if (g_host_path_redirect(path, full_path, &other)) {
-+      std::error_code ec;
-+      const auto size = std::filesystem::file_size(other, ec);
-+      if (!ec) {
-+        real_path = other;
-+        file_info.total_size = size;
-+      }
-+    }
-+  }
-+  auto entry = new HostPathEntry(device, parent, path, real_path);
- 
-   entry->create_timestamp_ = file_info.create_timestamp;
-   entry->access_timestamp_ = file_info.access_timestamp;

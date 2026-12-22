@@ -24,6 +24,7 @@
 // Without it the runtime drops the game's Vd* calls ("no GPU emulation loaded") and the render thread waits
 // forever for a GPU that never reads its commands.
 
+#include <bitset>
 #include "gow2_gpu.h"
 #include "xmow_cpu_clock.h"
 #include "xmow_gpu_boost.h"
@@ -144,6 +145,12 @@ REXCVAR_DEFINE_BOOL(xmow_borrado_rectangulo_del_juego, true, "XMOW",
 REXCVAR_DEFINE_BOOL(xmow_msaa2x_como_1x, true, "XMOW",
                     "Superficies MSAA 2X (la escena, en dos teselas) dibujadas como 1X de la misma altura, sin el alias "
                     "de altura doble de Dead Space 2 (con el, la mitad de abajo salia negra y la de arriba estirada)");
+REXCVAR_DEFINE_BOOL(xmow_clear_z_vertice, true, "XMOW",
+                    "Single-sampled Direct3D clear quads: depth from the quad's own z (1.0 on the shadow maps), not guessed "
+                    "from the draw direction (a guess of 0 left the whole light box in shadow: the dark boxes, 13/12)");
+REXCVAR_DEFINE_BOOL(xmow_clear_z_vertice_msaa, true, "XMOW",
+                    "Multisampled Direct3D clear quads too: the shadow map 5A0 gets a second clear as msaa 2 pitch 160 right "
+                    "after the single-sampled one, and the guess wrote 0 there (test G trace, 13/12)");
 REXCVAR_DEFINE_BOOL(xmow_clear_color_vertice, true, "XMOW",
                     "Color de los borrados de Direct3D por rectangulo: el color del vertice (el PS n4567 lo escribe), "
                     "no c0 del PS (que guarda el (8 0 0 0) del motor)");
@@ -1819,7 +1826,23 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
         if (rex::x360::EsCopia(registers_.data())) {
           ResolveCatalog();
           FrameTraceCopy();
-          if (draw_tracing_ && draw_trace_n_ < draw_trace_cap_) {
+          // xmow 1.0.3 (shadow box bug): every depth resolve of the traced frame is logged past the cap, with the
+          // depth clear value, and its destination is remembered so the draws that sample it are traced in full.
+          const bool copia_z = draw_tracing_ && (Register(rex::graphics::XE_GPU_REG_RB_COPY_CONTROL) & 0x7) == 4;
+          if (copia_z) {
+            namespace g = rex::graphics;
+            const uint32_t dest = Register(g::XE_GPU_REG_RB_COPY_DEST_BASE) & 0xFFFFF000u;
+            if (std::find(sombra_bases_.begin(), sombra_bases_.end(), dest) == sombra_bases_.end()) {
+              sombra_bases_[sombra_bases_n_++ % sombra_bases_.size()] = dest;
+            }
+            REXLOG_DEBUG("[draws]   shadow: depth resolve after draw {} -> {:08X} control {:08X} depth clear {:08X} "
+                         "depth info {:08X} surface {:08X} window scissor {:08X}-{:08X}",
+                         draw_trace_n_, dest, Register(g::XE_GPU_REG_RB_COPY_CONTROL),
+                         Register(g::XE_GPU_REG_RB_DEPTH_CLEAR), Register(g::XE_GPU_REG_RB_DEPTH_INFO),
+                         Register(g::XE_GPU_REG_RB_SURFACE_INFO), Register(g::XE_GPU_REG_PA_SC_WINDOW_SCISSOR_TL),
+                         Register(g::XE_GPU_REG_PA_SC_WINDOW_SCISSOR_BR));
+          }
+          if (draw_tracing_ && (draw_trace_n_ < draw_trace_cap_ || copia_z)) {
             namespace g = rex::graphics;
             const uint32_t control = Register(g::XE_GPU_REG_RB_COPY_CONTROL);
             REXLOG_DEBUG("[draws]   copy: source {} (c0 {:03X} z {:03X}) pitch {} clear color {} depth {} command {} -> "
@@ -3341,6 +3364,30 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
           it != depth_direction_.end() && it->second.first != it->second.second) {
         reversed_here = it->second.first > it->second.second;
       }
+      // XMOW (13/12, dark boxes): the shadow map 5A0 (pitch 320) is cleared by a quad at z 1.0, but the guess above
+      // sometimes said "reversed" and cleared it to 0, so everything inside the light's box read as shadowed. A
+      // single-sampled clear takes the side of the game's own z (only 0 or the far value, as before).
+      // The multisampled clear of the same map (msaa 2, pitch 160, right after) took the guess and wrote 0 over it
+      // (test G trace: "msaa 2, mode 5: z=5A0->00000000"); it takes the quad's z too (xmow_clear_z_vertice_msaa).
+      // Test H (1.0.3c): every multisampled clear taking the quad's z blacked the scene out, since the light buffers'
+      // clears through the depth carry a color, not a depth. Only a depth-only multisampled clear, no color written,
+      // of a base the single-sampled rule already cleared (the shadow map 5A0) takes it now.
+      static std::bitset<0x1000> bases_z_vertice;
+      if (game_vertices && REXCVAR_GET(xmow_clear_z_vertice) && !only_stencil) {
+        const uint32_t b = edram_base & 0xFFF;
+        if (!msaa) {
+          reversed_here = game_z < 0.5f;
+          bases_z_vertice.set(b);
+        } else if (REXCVAR_GET(xmow_clear_z_vertice_msaa) && depth_only &&
+                   !((mask & 0xF) && b == (base.rb_color_info[0] & 0xFFF)) && bases_z_vertice.test(b)) {
+          reversed_here = game_z < 0.5f;
+          static uint32_t avisos = 0;
+          if (avisos < 6) {
+            ++avisos;
+            REXLOG_INFO("[gpu] msaa {} depth clear of {:03X} takes the quad z {:.4f} (shadow map rule)", msaa, b, game_z);
+          }
+        }
+      }
       const uint32_t depth_value = (reversed_here ? 0u : 0xFFFFFF00u) | stencil;
       rex::x360::RegistrosCopia c = base;
       c.rb_depth_info = (depth_info & ~uint32_t(0xFFF)) | (edram_base & 0xFFF);
@@ -3781,10 +3828,25 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
     draw_sum_.clear();
     draw_sum_on_ = false;
   }
+  bool DrawTocaSombra() const {
+    namespace g = rex::graphics;
+    const uint32_t pitch = Register(g::XE_GPU_REG_RB_SURFACE_INFO) & 0x3FFF;
+    if (pitch && pitch < 640) return true;
+    for (size_t i = 0; ps_ && i < ps_->samplers.size() && i < 16; ++i) {
+      const uint32_t reg = ps_->samplers[i].registro;
+      if (reg >= 32) continue;
+      const uint32_t base = registers_[0x4800 + reg * 6 + 1] & 0xFFFFF000u;
+      if (base && std::find(sombra_bases_.begin(), sombra_bases_.end(), base) != sombra_bases_.end()) return true;
+    }
+    return false;
+  }
   // One line per draw of a traced light frame: what it draws with and what became of it.
   void DrawTraceLine(bool drawn, const char* why = nullptr) {
     namespace g = rex::graphics;
-    if (draw_trace_n_ >= draw_trace_cap_) return;
+    // xmow 1.0.3 (shadow box bug): draws into a small depth-only pass (the shadow maps, pitch < 640) and draws whose
+    // pixel shader samples a depth texture resolved in this frame go past the cap, with every detail.
+    const bool sombra = DrawTocaSombra();
+    if (draw_trace_n_ >= draw_trace_cap_ && (!sombra || draw_trace_n_ >= 4000)) return;
     const uint32_t init = Register(g::XE_GPU_REG_VGT_DRAW_INITIATOR);
     REXLOG_DEBUG("[draws] {:3} prim {} n {} vs {} ps {} c0 {:03X}/f{} z {:03X} mask {:04X} blend0 {:08X} colorctl {:08X} "
                 "depthctl {:08X} stencil {:08X} mode {} pitch {} msaa {} -> {}",
@@ -3798,7 +3860,8 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
                 why ? why : drawn ? "drawn" : "REJECTED by the renderer");
     // XMOW: the details below only for the first 250 draws and for rectangles and quads (full-screen passes); each
     // line costs on the SD.
-    if (draw_trace_n_ > 250 && (init & 0x3F) != 8 && (init & 0x3F) != 13 && (init & 0x3F) != 6) return;
+    if (sombra) REXLOG_DEBUG("[draws]       shadow-related draw (small pass or samples a resolved depth texture)");
+    if (!sombra && draw_trace_n_ > 250 && (init & 0x3F) != 8 && (init & 0x3F) != 13 && (init & 0x3F) != 6) return;
     // The vertex input as D3D patched it: each fetch's format, swizzle, stride and offset. No vertex bytes: guest
     // memory is committed lazily, and even inside a vertex buffer the pages before the draw's first index may be
     // unmapped (reading vertex 0 crashed in game).
@@ -4668,6 +4731,8 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
   std::string mapa_actual_;              // MapaPorSwap
   Clock::time_point mapa_guardado_{};
   uint32_t draw_traces_ = 0, draw_trace_n_ = 0, draw_trace_cap_ = 400;
+  std::array<uint32_t, 16> sombra_bases_{};  // depth resolve destinations seen while tracing (DrawTocaSombra)
+  uint32_t sombra_bases_n_ = 0;
   uint32_t next_capture_ = UINT32_MAX;  // SaveCapture
   Clock::time_point next_draw_trace_{};
   bool tracing_ = false;

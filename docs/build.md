@@ -1,10 +1,6 @@
 # Compilar e instalar
 
-> [!WARNING]
-> O port está em desenvolvimento e **ainda não é jogável**. Estas instruções servem para quem quer acompanhar,
-> testar builds de diagnóstico ou contribuir. Veja o [estado atual](estado.md).
-
-Código-fonte da build **0.1.39** (as seções 1 a 7 descrevem o fluxo base, escrito para a 0.1.34f; a seção 8 acrescenta a build PGO + LTO usada na 0.1.39). O build parte do disco **X-Men Origins: Wolverine – Uncaged Edition (USA, Europe)** de Xbox 360, sem title update. O
+Código-fonte da versão **1.1** (build 1.1.0) (as seções 1 a 7 descrevem o fluxo base, escrito para a 0.1.34f; a seção 8 acrescenta a build PGO + LTO usada desde a 0.1.39). O build parte do disco **X-Men Origins: Wolverine – Uncaged Edition (USA, Europe)** de Xbox 360, sem title update. O
 arquivo de entrada é `default.xex` com SHA-256 `2f987f7ba3415bf9d1bc63bac3e671fd534eb33bb53878e816500c01bcd15378`
 (Title ID `41560816`). O código recompilado, os shaders e o NRO são gerados no seu computador a partir do seu dump.
 
@@ -31,7 +27,7 @@ Na raiz do repositório:
 python tools/prepare_sdk.py
 ```
 
-O script baixa o `rexglue-sdk-nx` no commit `f961303`, aplica `patches/rexglue-nx.patch` (camada do gears2-nx, patches 0001 a 0050, mais os patches do XMOW 1001 a 1007-1039 e 1047
+O script baixa o `rexglue-sdk-nx` no commit `f961303`, aplica `patches/rexglue-nx.patch` (camada do gears2-nx, patches 0001 a 0050, mais os patches do XMOW, do 1001 em diante, até a versão 1.1,
 em um só arquivo), roda o `tools/switch_setup.py` do próprio SDK, que busca SPIRV-Cross e uam em commits fixos e monta o
 FFmpeg do Switch, e por fim aplica `patches/uam-xmow.patch` (uma correção no uam, que só existe depois dessa etapa). O resultado fica em `sdk/`.
 

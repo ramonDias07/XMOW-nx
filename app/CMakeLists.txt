@@ -45,6 +45,7 @@ add_executable(xmow
     src/gow2_guards.cpp
     src/gow2_cpu.cpp
     src/gow2_menu.cpp
+    src/gow2_painel.cpp
     # XmowGamePatch(id): the switches of the game patches tools/codegen/patch_xmow_jogo.py puts in the code.
     src/xmow_game_patches.cpp
     # Official GPU boost (xmow_gpu_boost cvars; a pthread applies the apm profile).
@@ -81,7 +82,8 @@ target_compile_definitions(xmow PRIVATE GOW2_DEKO3D=1)
 if(XMOW_MATH_ERRNO_OFF)
     target_compile_options(xmow PRIVATE -fno-math-errno)
 endif()
-target_include_directories(xmow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shaders ${REXSDK_DIR}/thirdparty/xxHash)
+target_include_directories(xmow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shaders ${REXSDK_DIR}/thirdparty/xxHash
+    ${REXSDK_DIR}/thirdparty/imgui)  # imstb_truetype.h: the menu text (gow2_painel.cpp)
 
 # The shader create hooks need the two names codegen/names.toml gives the XDK Create*Shader.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/codegen/names.toml" GOW2_NAMES)
@@ -95,7 +97,7 @@ else()
 endif()
 
 # The version (NACP and the first lines of the log) and what the build was made from.
-set(XMOW_NRO_VERSION "1.0" CACHE STRING "NACP version")
+set(XMOW_NRO_VERSION "1.1.0" CACHE STRING "NACP version")
 set(GOW2_VERSION "${XMOW_NRO_VERSION}")
 # This folder is not a git repository: the build is identified by the SDK base it was made on.
 set(GOW2_COMMIT "sdk-g2.f961303+0001-0050+1001+1002+1003+1004+1005+1006+1007-1039, codegen loteA+loteB+loteC (gerador fork LoS)+lote2 (skip_msr, nv/non-arg locals, elide_lr, fp modeless/lookahead)")
@@ -172,6 +174,18 @@ if(REXGLUE_PLATFORM_SWITCH)
         foreach(target ${_xmow_opt_targets})
             target_compile_options(${target} PRIVATE ${_xmow_pgo})
         endforeach()
+        # 09/12 (training NRO): XMOW_PGO_SDK also profiles the SDK's own libraries (kernel, threads/sync, xam, crt,
+        # memory, PM4 reader, audio). The deko renderer is already in the xmow target. Third-party code stays out.
+        # Generate and use must agree: a profile made with it ON is used with it ON.
+        option(XMOW_PGO_SDK "Profile the SDK libraries too (rexruntime, rexcore, rexgpu-xenos, rexaudio, ...)" OFF)
+        if(XMOW_PGO_SDK)
+            foreach(target rexruntime rexcore rexgpu-xenos rexaudio rexfilesystem rexinput rexui)
+                if(TARGET ${target})
+                    target_compile_options(${target} PRIVATE ${_xmow_pgo})
+                endif()
+            endforeach()
+            message(STATUS "xmow: PGO also on the SDK libraries")
+        endif()
         target_link_options(xmow PRIVATE ${_xmow_pgo})
         message(STATUS "xmow: PGO ${XMOW_PGO} (${_xmow_pgo_dir})")
     endif()

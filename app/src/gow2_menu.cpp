@@ -1,5 +1,5 @@
-// XMOW - the port's menu, following the shared port menu template (menu_rapido.h,
-// menu_avancado.h; the compiled reference is the Budokai 3 deko port, Budokai3-nx app/src/main.cpp) and, since
+// XMOW - the port's menu, following modelo-menu-port (ports criados/modelo-menu-port: LEIA-ME.md, codigo/menu_rapido.h,
+// codigo/menu_avancado.h; the compiled reference is the Budokai 3 deko port, Budokai3-nx app/src/main.cpp) and, since
 // 0.1.39, the Lost Planet 3 menu (lp3-nx app/src/game_menu.cpp): same open combo, tab order, row order, ON/OFF values,
 // "*" restart rows and saving on close. The renderer is still the overlay below (no ImGui).
 //
@@ -12,8 +12,9 @@
 //   The old L + R + Right / L + R + Left shortcuts are gone. (L3 + R3 is the SDK's frame capture: not handled here, it
 //   keeps working with a menu open.)
 //
-// The deko3d presenter paints the box (rex/ui/superposicion.h: FijarSuperposicion, up to 16 rows of 44 columns, and
-// FijarLetreiro, the scrolling help line under it); no ImGui, which would move presentation to the UI thread.
+// 1.0.2: the menu is a picture in Lost Planet 3's look (tabs, name / value rows, help, buttons), drawn on the CPU in the
+// console's font (gow2_painel.h, from gears2-nx) and blended over the game by the deko3d presenter
+// (rex/ui/superposicion.h: FijarPainel, sdk patch 1048); no ImGui, which would move presentation to the UI thread.
 //
 // Behaviour (template):
 //  - Up / Down move the row (wrapping), Left / Right / A change the value (Left goes back), A on RESTORE DEFAULTS /
@@ -40,6 +41,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -71,6 +73,7 @@
 #endif
 
 #include "gow2_menu.h"
+#include "gow2_painel.h"  // 1.0.2: the menu drawn in Lost Planet 3's look
 #include "xmow_bench.h"
 #include "xmow_cpu_clock.h"  // 0.1.35: Pausado() for the CPU CLOCK row
 #include "xmow_menu_tabelas.h"
@@ -114,7 +117,6 @@ constexpr uint64_t kControles =
     kArriba | kAbajo | kIzquierda | kDerecha | kBotonA | kBotonB | kBotonL | kBotonR | kBotonMas;
 
 constexpr size_t kColumnas = 44;  // overlay columns
-constexpr int kVisibles = 13;     // rows between title and footer; more rows scroll
 
 constexpr char kAvisoFallo[] = "COULD NOT WRITE THE CONFIG FILE. CHECK THE SD CARD.";
 constexpr char kSufijoReinicio[] = " * RESTART THE GAME TO APPLY THIS SETTING.";
@@ -123,11 +125,6 @@ constexpr char kAyudaPruebas[] =
     "OPTIONS BY ITSELF, MEASURES AND PUTS EVERYTHING BACK. THE CORNER SHOWS THE STEP, THEN DONE. B ABORTS. NOTHING IS "
     "SAVED. A LIVE TEST IS PLAYED NORMALLY; A ON TESTS STOPS IT.";
 // Footer hint lines (44 columns; the font has no lower case). Restart row selected: the LP3 note "* Must restart ...".
-constexpr char kPie[] = "ARROWS: CHANGE  L/R: TABS  +: CLOSE";
-constexpr char kPieReinicio[] = "* RESTART THE GAME TO APPLY  +: CLOSE";
-constexpr char kPieConquistas[] = "ARROWS  A: DETAILS  L/R: TABS  +: CLOSE";
-constexpr char kPieFicha[] = "LEFT/RIGHT: PREV/NEXT  B: BACK  +: CLOSE";
-constexpr char kPiePruebas[] = "A: START  B: BACK  +: CLOSE";
 
 int Siguiente(int indice, int total, int direccion) { return (indice + total + direccion) % total; }
 
@@ -558,8 +555,14 @@ int IndiceEleccion(const AdvancedOption& o, std::string_view valor) {
 
 // "LABEL*: VALUE (NEXT START) (OFF: PLAY MODE)" without the cursor. "*" = restart row (as Lost Planet 3's menu);
 // "(NEXT START)" while the chosen value differs from the one the game is running with.
+// 1.0.2: RUMBLE is one row on input_vibracion_fuerza; input_vibracion = false shows as OFF (common menu rule).
+constexpr std::string_view kCvarFuerza = "input_vibracion_fuerza";
+std::string ValorOpcion(const AdvancedOption& o) {
+  if (o.cvar == kCvarFuerza && !Cierto("input_vibracion")) return "0";
+  return Valor(o.cvar);
+}
 std::string LineaOpcion(const AdvancedOption& o) {
-  const std::string valor = Valor(o.cvar);
+  const std::string valor = ValorOpcion(o);
   const int elegido = IndiceEleccion(o, valor);
   std::string linea = fmt::format("{}{}: {}", o.label, o.restart ? "*" : "", elegido < 0 ? std::string_view(valor) : o.choices[size_t(elegido)].label);
   if (o.restart && PendienteDeReinicio(o.cvar)) linea += " (NEXT START)";
@@ -572,15 +575,355 @@ std::string AyudaOpcion(const AdvancedOption& o) { return std::string(o.help) + 
 // Left / A = the previous / next value of the list; "*" rows keep it pending until the menu closes, the others set the cvar now.
 // `aviso` gets the "no effect in play mode" notice.
 void CambiarOpcion(const AdvancedOption& o, int direccion, std::string& aviso) {
-  const int actual = IndiceEleccion(o, Valor(o.cvar));
+  const int actual = IndiceEleccion(o, ValorOpcion(o));
   const int siguiente = actual < 0 ? 0 : Siguiente(actual, int(o.choices.size()), direccion);
   const std::string valor(o.choices[size_t(siguiente)].value);
   if (o.restart) {
     FijarReinicio(o.cvar, valor);
   } else {
+    if (o.cvar == kCvarFuerza) FijarVivo("input_vibracion", valor == "0" ? "false" : "true");
     FijarVivo(o.cvar, valor);
     if (InactivaEnModoJogo(o.cvar)) aviso = "NO EFFECT IN PLAY MODE: SET LOGS AND DIAGNOSTICS > PLAY MODE TO NO.";
   }
+}
+
+// =====================================================================================================================
+// 1.0.2: the look of Lost Planet 3's menu (modelo-menu-port LEIA-ME 1.1; drawn on the CPU as gears2-nx does, see
+// gow2_painel.h): one rounded window, the tabs on top between L and R, the rows (name left, value centered, the chosen
+// one in a dark green bar with arrows), the help, the "*" note and the buttons at the bottom. The presenter blends the
+// picture over the game (rex::ui::FijarPainel, sdk patch 1048).
+// =====================================================================================================================
+
+using painel::Color;
+using painel::Lienzo;
+
+constexpr Color kNegro{0.012f, 0.020f, 0.014f, 1.0f};
+constexpr Color kTexto{0.88f, 1.0f, 0.90f, 1.0f};
+constexpr Color kTextoTenue{0.50f, 0.66f, 0.54f, 1.0f};
+constexpr Color kAcento{0.200f, 0.930f, 0.420f, 1.0f};
+constexpr Color kTenue{0.090f, 0.420f, 0.190f, 1.0f};
+constexpr Color kOscuro{0.050f, 0.230f, 0.105f, 1.0f};
+constexpr Color kPanelColor{0.030f, 0.060f, 0.038f, 1.0f};
+constexpr Color kPendiente{0.780f, 0.960f, 0.350f, 1.0f};
+constexpr float kOpacidad = 0.80f;  // the black background, as LP3's default
+constexpr int kLineasAyuda = 4;     // the help's rows (fixed, so the window keeps its size)
+
+constexpr char kNota[] = "* Must restart the game to change this setting";
+constexpr char kTeclas[] = "Up/Down: choose   Left/Right: change   L/R: tabs   +: close";
+constexpr char kTeclasConquistas[] = "Up/Down: choose   Left/Right: page   A: details   L/R: tabs   +: close";
+constexpr char kTeclasFicha[] = "Left/Right: previous/next   B: back   L/R: tabs   +: close";
+constexpr char kTeclasPruebas[] = "Up/Down: choose   A: start   B: back   L/R: tabs   +: close";
+
+Color ConAlfa(Color c, float a) {
+  c.a = a;
+  return c;
+}
+
+// Words wrapped to `ancho` pixels.
+std::vector<std::string> Envolver(std::string_view texto, float px, float ancho) {
+  std::vector<std::string> lineas;
+  std::string linea;
+  size_t i = 0;
+  while (i < texto.size()) {
+    const size_t espacio = texto.find(' ', i);
+    const std::string palabra(texto.substr(i, espacio == std::string_view::npos ? std::string_view::npos : espacio - i));
+    i = espacio == std::string_view::npos ? texto.size() : espacio + 1;
+    if (palabra.empty()) continue;
+    const std::string prueba = linea.empty() ? palabra : linea + " " + palabra;
+    if (!linea.empty() && painel::AnchoTexto(prueba, px) > ancho) {
+      lineas.push_back(std::move(linea));
+      linea = palabra;
+    } else {
+      linea = prueba;
+    }
+  }
+  if (!linea.empty()) lineas.push_back(std::move(linea));
+  return lineas;
+}
+
+// Text cut to `ancho` pixels with "..." when it does not fit.
+std::string Cortar(const std::string& texto, float px, float ancho) {
+  if (painel::AnchoTexto(texto, px) <= ancho) return texto;
+  std::string s = texto;
+  while (!s.empty()) {
+    do {
+      s.pop_back();
+    } while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80);
+    if (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0xC0) s.pop_back();
+    if (painel::AnchoTexto(s + "...", px) <= ancho) return s + "...";
+  }
+  return {};
+}
+
+// The texts were written in capitals for the old dot font. With the console's font they read as LP3's: sentences
+// (`oracion`: a capital after ". ") or a name (only the first letter), the short technical words kept in capitals
+// (GPU, FPS, ON / OFF...), "960X540" as "960x540", "MHZ" as "MHz".
+std::string Frase(std::string_view fuente, bool oracion) {
+  static constexpr std::string_view kSiglas[] = {
+      "GPU", "CPU",  "FPS", "HUD", "CAS",  "FSR1", "FSR",  "RAM", "LOD", "TV",   "UI",  "SD",  "NRO", "XMOW", "HDR",
+      "AA",  "FXAA", "MSAA", "LTO", "PGO", "ON",   "OFF",  "AUTO", "USB", "ID",  "UE3", "VRAM", "HD",  "OK",  "L3",
+      "R3",  "ZL",   "ZR",  "L",   "R",    "B",    "X",    "Y",   "DLC", "PS",   "VS",  "EDRAM", "PNG", "BMP", "LOG",
+      "SSD", "MB",   "KB",  "GB",  "PIX",  "DS3",  "LP3", "XBOX", "TOML"};
+  std::string s;
+  s.reserve(fuente.size());
+  bool inicio = true;  // the next letter starts a sentence (or the name)
+  size_t i = 0;
+  while (i < fuente.size()) {
+    if (!std::isalnum(static_cast<unsigned char>(fuente[i]))) {
+      const char c = fuente[i];
+      s += c;
+      if (oracion && (c == '.' || c == '!' || c == '?') && i + 1 < fuente.size() && fuente[i + 1] == ' ') inicio = true;
+      ++i;
+      continue;
+    }
+    size_t fin = i;
+    while (fin < fuente.size() && (std::isalnum(static_cast<unsigned char>(fuente[fin])) || fuente[fin] == '_')) ++fin;
+    std::string palabra(fuente.substr(i, fin - i));
+    std::string mayus = palabra;
+    for (char& c : mayus) c = char(std::toupper(static_cast<unsigned char>(c)));
+    const bool numero = std::isdigit(static_cast<unsigned char>(palabra[0]));
+    const bool boton_a = mayus == "A" && ((fin < fuente.size() && fuente[fin] == ':') ||
+                                          (s.size() >= 6 && std::string_view(s).substr(s.size() - 6) == "press "));
+    if (numero) {
+      for (char& c : palabra) c = c == 'X' ? 'x' : (c == 'Z' && palabra.ends_with("MHZ") ? 'z' : c);
+    } else if (mayus == "MHZ") {
+      palabra = "MHz";
+    } else if (mayus == "HZ") {
+      palabra = "Hz";
+    } else if (boton_a || std::ranges::find(kSiglas, std::string_view(mayus)) != std::end(kSiglas)) {
+      palabra = mayus;
+    } else {
+      for (char& c : palabra) c = char(std::tolower(static_cast<unsigned char>(c)));
+      if (inicio) palabra[0] = char(std::toupper(static_cast<unsigned char>(palabra[0])));
+    }
+    inicio = false;
+    s += palabra;
+    i = fin;
+  }
+  return s;
+}
+
+// A row of a list: the name (left) and the value (centered in the right half).
+struct FilaVista {
+  std::string nombre;
+  std::string valor;     // empty: an action row (RESTORE DEFAULTS), no arrows
+  bool reinicio = false;   // "*": read at start only
+  bool pendiente = false;  // "(next start)": the chosen value is not the running one yet
+};
+
+// "LABEL*: VALUE (NEXT START)" (the old overlay's line) split for the new look.
+FilaVista SepararLinea(std::string_view linea) {
+  FilaVista f;
+  const size_t dos = linea.find(": ");
+  std::string nombre(dos == std::string_view::npos ? linea : linea.substr(0, dos));
+  std::string valor(dos == std::string_view::npos ? std::string_view{} : linea.substr(dos + 2));
+  if (!nombre.empty() && nombre.back() == '*') {
+    nombre.pop_back();
+    f.reinicio = true;
+  }
+  constexpr std::string_view kProxima = " (NEXT START)";
+  if (const size_t p = valor.find(kProxima); p != std::string::npos) {
+    valor.erase(p, kProxima.size());
+    f.pendiente = true;
+  }
+  f.nombre = Frase(nombre, false);
+  f.valor = valor;
+  for (size_t i = 1; i + 1 < f.valor.size(); ++i) {  // 1280X720 -> 1280x720
+    if (f.valor[i] == 'X' && std::isdigit(static_cast<unsigned char>(f.valor[i - 1])) &&
+        std::isdigit(static_cast<unsigned char>(f.valor[i + 1]))) {
+      f.valor[i] = 'x';
+    }
+  }
+  return f;
+}
+
+// The help without the old " * RESTART THE GAME..." ending (the footer has the "*" note now), as sentences.
+std::string AyudaVista(std::string_view ayuda) {
+  std::string texto(ayuda);
+  constexpr std::string_view kFin = " * RESTART THE GAME TO APPLY THIS SETTING.";
+  if (texto.ends_with(kFin)) texto.resize(texto.size() - kFin.size());
+  return Frase(texto, true);
+}
+
+// The window, the tabs and the footer; the tab's content is drawn between them (lista_y .. lista_y + lista_h).
+class Marco {
+ public:
+  explicit Marco(uint32_t w, uint32_t h) : W(w), H(h), l(Ancho(w), Alto(w, h)) {
+    s = float(H) / 720.0f;
+    font = std::round(22.0f * s);
+    small = std::round(18.0f * s);
+    linea = small * 1.3f;
+    row_h = font * 1.75f;
+    const float padx = 22.0f * s, pady = 12.0f * s;
+    win_w = float(l.ancho());
+    win_h = float(l.alto());
+    ox = padx;
+    oy = pady;
+    cw = win_w - 2.0f * padx;
+    rpad = font * 0.7f;
+    tabs_h = font * 2.4f + 6.0f * s;
+    pie_h = Pie(s);
+    lista_y = oy + tabs_h;
+    lista_h = win_h - 2.0f * pady - tabs_h - pie_h - 2.0f;
+    l.Caja(0, 0, win_w, win_h, ConAlfa(kNegro, kOpacidad), 10.0f * s);
+    l.Borde(0, 0, win_w, win_h, kAcento, 2.0f * s, 10.0f * s);
+  }
+
+  // The window: 88 % of the width, the list in whole rows, at most 92 % of the height.
+  static uint32_t Ancho(uint32_t w) { return uint32_t(std::floor(float(w) * 0.88f)); }
+  static float Pie(float s) {
+    const float font = std::round(22.0f * s), small = std::round(18.0f * s);
+    return font * 0.55f + small * 1.3f * float(kLineasAyuda + 1);
+  }
+  static uint32_t Alto(uint32_t w, uint32_t h) {
+    const float s = float(h) / 720.0f;
+    const float font = std::round(22.0f * s);
+    const float row_h = font * 1.75f, tabs_h = font * 2.4f + 6.0f * s, pady = 12.0f * s;
+    const float hueco = float(h) * 0.92f - 2.0f * pady - tabs_h - Pie(s);
+    const float lista = std::max(row_h, std::floor(hueco / row_h) * row_h);
+    (void)w;
+    return uint32_t(std::floor(2.0f * pady + tabs_h + lista + Pie(s) + 2.0f));
+  }
+
+  // The tabs between the L and R boxes, the active one on green; when they do not all fit, a window of them around the
+  // active one with "..." on the cut sides.
+  void Pestanas(const std::vector<std::string>& nombres, int activa) {
+    const float th = font * 1.9f;
+    const float hint_w = font * 1.6f;
+    auto pista = [&](float x, const char* t) {
+      l.Borde(x, oy + th * 0.14f, hint_w, th * 0.72f, kTenue, 2.0f * s, 5.0f * s);
+      l.Texto(x + (hint_w - painel::AnchoTexto(t, font)) * 0.5f, oy + (th - font) * 0.5f, t, font, kTextoTenue);
+    };
+    pista(ox, "L");
+    pista(ox + cw - hint_w, "R");
+    const int n = int(nombres.size());
+    const float sep = font * 1.1f, tpad = font * 0.45f;
+    const float puntos = painel::AnchoTexto("...", font) + sep;
+    const float hueco = cw - 2.0f * (hint_w + font * 0.6f);
+    std::vector<float> ancho(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) ancho[size_t(i)] = painel::AnchoTexto(nombres[size_t(i)], font);
+    int a = activa, b = activa;
+    float total = ancho[size_t(activa)];
+    auto cabe = [&](int na, int nb, float t) {
+      return t + (na > 0 ? puntos : 0.0f) + (nb < n - 1 ? puntos : 0.0f) <= hueco;
+    };
+    for (bool crece = true; crece;) {
+      crece = false;
+      if (b + 1 < n && cabe(a, b + 1, total + sep + ancho[size_t(b + 1)])) {
+        total += sep + ancho[size_t(++b)];
+        crece = true;
+      }
+      if (a > 0 && cabe(a - 1, b, total + sep + ancho[size_t(a - 1)])) {
+        total += sep + ancho[size_t(--a)];
+        crece = true;
+      }
+    }
+    const float lleno = total + (a > 0 ? puntos : 0.0f) + (b < n - 1 ? puntos : 0.0f);
+    float x = ox + hint_w + font * 0.6f + std::max(0.0f, (hueco - lleno) * 0.5f);
+    const float ty = oy + (th - font) * 0.5f;
+    if (a > 0) x += l.Texto(x, ty, "...", font, kTextoTenue) + sep;
+    for (int i = a; i <= b; ++i) {
+      if (i > a) {
+        l.Caja(x + sep * 0.5f - 1.0f * s, oy + th * 0.22f, 2.0f * s, th * 0.56f, kTenue);
+        x += sep;
+      }
+      const float tw = ancho[size_t(i)];
+      if (i == activa) l.Caja(x - tpad, oy + th * 0.1f, tw + 2.0f * tpad, th * 0.8f, kAcento, 6.0f * s);
+      l.Texto(x, ty, nombres[size_t(i)], font, i == activa ? kNegro : kTexto);
+      x += tw;
+    }
+    if (b < n - 1) l.Texto(x + sep, ty, "...", font, kTextoTenue);
+    l.Caja(ox - 4.0f * s, oy + th + 2.0f * s, cw + 8.0f * s, 4.0f * s, kAcento);
+  }
+
+  // The selected row's bar (or the thin line under an unselected one).
+  void FondoFila(float y, float alto, bool elegida) {
+    if (elegida) {
+      l.Caja(ox, y + 2.0f * s, cw, alto - 4.0f * s, kOscuro, 6.0f * s);
+      l.Caja(ox, y + 2.0f * s, 5.0f * s, alto - 4.0f * s, kAcento, 2.0f * s);
+    } else {
+      l.Caja(ox + rpad, y + alto - 1.0f * s, cw - 2.0f * rpad, 1.0f * s, ConAlfa(kTenue, 0.35f));
+    }
+  }
+
+  // A list of name / value rows; the chosen one near the middle when the list scrolls. A thin bar on the right shows
+  // where the window is when not every row fits.
+  void Filas(const std::vector<FilaVista>& filas, int sel) {
+    const int total = int(filas.size());
+    const int visibles = std::max(1, int(lista_h / row_h + 0.01f));
+    const int primera = InicioVentana(sel, total, visibles);
+    const float value_x = cw * 0.52f, value_w = cw - value_x - rpad, arrow_w = font * 1.6f;
+    for (int i = primera; i < total && i < primera + visibles; ++i) {
+      const FilaVista& f = filas[size_t(i)];
+      const bool es = i == sel;
+      const float y = lista_y + float(i - primera) * row_h;
+      FondoFila(y, row_h, es);
+      const float ty = y + (row_h - font) * 0.5f;
+      const float nombre_w = f.valor.empty() ? cw - rpad * 3.0f : value_x - rpad * 2.6f;
+      const float lw = l.Texto(ox + rpad * 1.6f, ty, Cortar(f.nombre, font, nombre_w), font, es ? kTexto : kTextoTenue);
+      if (f.reinicio) l.Texto(ox + rpad * 1.6f + lw + font * 0.15f, ty, "*", font, kAcento);
+      if (f.valor.empty()) continue;
+      const std::string valor = Cortar(f.valor, font, value_w - 2.0f * arrow_w);
+      const float vw = painel::AnchoTexto(valor, font);
+      const float vx = ox + value_x + (value_w - vw) * 0.5f;
+      l.Texto(vx, ty, valor, font, f.pendiente ? kPendiente : (es ? kAcento : kTexto));
+      if (es) {
+        const float cy = y + row_h * 0.5f, h = font * 0.32f;
+        const float lx = ox + value_x + arrow_w * 0.35f, rx = ox + value_x + value_w - arrow_w * 0.35f;
+        l.Triangulo(lx, cy, lx + h * 1.3f, cy - h, lx + h * 1.3f, cy + h, kAcento);
+        l.Triangulo(rx, cy, rx - h * 1.3f, cy + h, rx - h * 1.3f, cy - h, kAcento);
+      }
+      if (f.pendiente) {
+        const char* tag = "(next start)";
+        const float tx = std::min(vx + vw + font * 0.6f, ox + cw - painel::AnchoTexto(tag, small) - rpad * 0.4f);
+        l.Texto(tx, ty + (font - small) * 0.7f, tag, small, ConAlfa(kPendiente, 0.85f));
+      }
+    }
+    if (total > visibles) {
+      const float bx = ox + cw - 3.0f * s, alto = float(visibles) * row_h;
+      l.Caja(bx, lista_y, 3.0f * s, alto, ConAlfa(kTenue, 0.5f), 1.5f * s);
+      const float h = alto * float(visibles) / float(total);
+      l.Caja(bx, lista_y + (alto - h) * float(primera) / float(total - visibles), 3.0f * s, h, kAcento, 1.5f * s);
+    }
+  }
+
+  // The footer: the help (sentences, at most kLineasAyuda rows), the "*" note and the buttons; then the picture goes to
+  // the presenter, centered.
+  void Terminar(std::string_view ayuda, bool nota, const char* teclas, Color color_ayuda = kTextoTenue) {
+    const float fy = lista_y + lista_h;
+    l.Caja(ox - 4.0f * s, fy + font * 0.2f - 1.0f * s, cw + 8.0f * s, 2.0f * s, kTenue);
+    auto lineas = Envolver(ayuda, small, cw - font * 0.6f);
+    if (lineas.size() > size_t(kLineasAyuda)) {
+      lineas.resize(size_t(kLineasAyuda));
+      lineas.back() = Cortar(lineas.back() + " ...", small, cw - font * 0.6f - painel::AnchoTexto("...", small)) + "...";
+    }
+    float y = fy + font * 0.45f;
+    for (const std::string& ln : lineas) {
+      l.Texto(ox + font * 0.3f, y, ln, small, color_ayuda);
+      y += linea;
+    }
+    const float teclas_y = fy + pie_h - linea + (linea - small) * 0.5f;
+    l.Texto(ox + cw - painel::AnchoTexto(teclas, small) - font * 0.3f, teclas_y, teclas, small, kTextoTenue);
+    if (nota) l.Texto(ox + font * 0.3f, teclas_y, kNota, small, kAcento);
+    rex::ui::FijarPainel(l.Rgba(), uint32_t(win_w), uint32_t(win_h), int32_t((float(W) - win_w) * 0.5f),
+                         int32_t((float(H) - win_h) * 0.5f));
+  }
+
+  uint32_t W, H;
+  Lienzo l;
+  float s = 1, font = 22, small = 18, linea = 23, row_h = 38, win_w = 0, win_h = 0, ox = 0, oy = 0, cw = 0, rpad = 0,
+        tabs_h = 0, pie_h = 0, lista_y = 0, lista_h = 0;
+};
+
+// The screen the panel is laid on (720p before the first presented frame).
+std::pair<uint32_t, uint32_t> Pantalla() {
+  uint32_t w = 1280, h = 720;
+  if (!rex::ui::TamanoPantalla(w, h) || !w || !h) {
+    w = 1280;
+    h = 720;
+  }
+  if (!painel::FuenteLista()) REXLOG_WARN("[xmow menu] no console font: the menu has no text");
+  return {w, h};
 }
 
 // 0.1.39: the SETTINGS tab (first tab, Lost Planet 3's order). The tab bar and the marquee are drawn by MenuUnico.
@@ -598,7 +941,7 @@ class MenuRapido {
     Opcion("xmow_resolucao_dinamica");  // one switch for both modes: shown once, after the handheld pair
     if (Existe("xmow_dock_escala_interna")) filas_.push_back({kInternaBase, nullptr});
     if (Existe("xmow_resolucao_saida")) filas_.push_back({kSalidaBase, nullptr});
-    Opcion("input_vibracion");    // moved from CONTROLS
+    Opcion("input_vibracion_fuerza");  // 1.0.2: one RUMBLE row (OFF/25-100%)
     Opcion("input_xbox_layout");  // moved from CONTROLS
     if (Existe("audio_mute")) filas_.push_back({kSilencio, nullptr});
     if (Existe("xmow_ampliador")) filas_.push_back({kAmpliador, nullptr});
@@ -733,15 +1076,7 @@ class MenuRapido {
   // "LABEL: VALUE" for the rows drawn here. 44 columns with the "> " cursor: " RES" is dropped from the label when the
   // line would not fit (HANDHELD OUTPUT RES -> HANDHELD OUTPUT with "(EXPERIMENTAL)").
   static std::string Etiq(std::string rotulo, const std::string& valor) {
-    std::string linea = rotulo + ": " + valor;
-    if (linea.size() + 2 > kColumnas) {
-      const size_t p = rotulo.rfind(" RES");
-      if (p != std::string::npos) {
-        rotulo.erase(p, 4);
-        linea = rotulo + ": " + valor;
-      }
-    }
-    return linea;
+    return rotulo + ": " + valor;  // 1.0.2: the panel cuts a long value with "..."
   }
   // The label of a cvar's value in a choice list (the raw value when it is not in the list).
   static std::string Eleccion(std::span<const SettingChoice> lista, const char* cvar) {
@@ -888,8 +1223,8 @@ class MenuRapido {
         return ayuda + AyudaModo(base);
       }
       case kAmpliador:
-        return "OFF: NO EXTRA WORK. LINEAR: SMOOTH RESIZE. CAS: SHARPENS (ALSO AT THE SAME SIZE). FSR1: EDGE-AWARE UPSCALE "
-               "TO 1080P/1440P. TURN OFF IF FPS DROPS. APPLIES AT ONCE.";
+        return "OFF: NO EXTRA WORK. BILINEAR: SMOOTH RESIZE. BICUBIC: SHARPER RESIZE. CAS: SHARPENS (ALSO AT THE SAME "
+               "SIZE). FSR1: EDGE-AWARE UPSCALE (EASU + RCAS) TO 1080P/1440P. TURN OFF IF FPS DROPS. APPLIES AT ONCE.";
       case kNitidez:
         return "HOW STRONG THE CAS SHARPENING IS (UPSCALER CAS, OR FSR1 WHEN IT FALLS BACK TO CAS). 0 = A PLAIN SMOOTH "
                "RESIZE. APPLIES AT ONCE.";
@@ -926,12 +1261,21 @@ class MenuRapido {
     return {};
   }
 
-  // 0.1.38: the visible window of rows ("> " marks the selected one); the title and footer are MenuUnico's.
-  void Cuerpo(std::vector<std::string>& lineas) const {
-    const int inicio = InicioVentana(fila_, Total(), kVisibles);
-    for (int i = inicio; i < std::min(inicio + kVisibles, Total()); ++i) {
-      lineas.push_back(TextoMenu((i == fila_ ? "> " : "  ") + Linea(filas_[size_t(i)])));
+
+  // 1.0.2: every row for the panel (name / value / "*" / next start); the restore rows are action rows (no value).
+  std::vector<FilaVista> Vista() const {
+    std::vector<FilaVista> filas;
+    for (const Item& item : filas_) {
+      if (item.tipo == kRestaurar || item.tipo == kFabrica) {
+        FilaVista f;
+        f.nombre = Frase(Linea(item), false);
+        if (confirmar_ == int(item.tipo)) f.nombre = "Press A again to confirm";
+        filas.push_back(std::move(f));
+      } else {
+        filas.push_back(SepararLinea(Linea(item)));
+      }
     }
+    return filas;
   }
 
  private:
@@ -1047,50 +1391,6 @@ rex::ui::IconoCompartido Icono(uint32_t image_id, uint32_t lado_maximo = 32) {
   return icono;
 }
 
-// Words wrapped to `ancho` columns, at most `max_filas` rows (the last ends in "..." if the text is cut). A word longer
-// than a row is broken.
-std::vector<std::string> EnvolverPalabras(std::string_view texto, size_t ancho, size_t max_filas) {
-  std::vector<std::string> filas;
-  std::string actual;
-  bool cortado = false;
-  size_t pos = 0;
-  while (pos < texto.size() && !cortado) {
-    while (pos < texto.size() && texto[pos] == ' ') ++pos;
-    const size_t fin = std::min(texto.find(' ', pos), texto.size());
-    std::string palabra(texto.substr(pos, fin - pos));
-    pos = fin;
-    while (!palabra.empty()) {
-      if (!actual.empty() && actual.size() + 1 + palabra.size() <= ancho) {
-        actual += ' ' + palabra;
-        palabra.clear();
-      } else if (actual.empty() && palabra.size() <= ancho) {
-        actual = std::move(palabra);
-        palabra.clear();
-      } else {
-        if (!actual.empty()) {
-          filas.push_back(std::move(actual));
-          actual.clear();
-        } else {
-          filas.push_back(palabra.substr(0, ancho));
-          palabra.erase(0, ancho);
-        }
-        if (filas.size() >= max_filas) {
-          cortado = true;
-          break;
-        }
-      }
-    }
-  }
-  if (!cortado && !actual.empty()) filas.push_back(std::move(actual));
-  if (filas.size() > max_filas) filas.resize(max_filas);
-  if (cortado && !filas.empty()) {
-    auto& ultima = filas.back();
-    if (ultima.size() + 3 > ancho) ultima.resize(ancho - 3);
-    ultima += "...";
-  }
-  return filas;
-}
-
 class MenuConquistas {
  public:
   // Entering the tab: on the list (never straight on a detail card).
@@ -1103,114 +1403,124 @@ class MenuConquistas {
     return true;
   }
 
-  // 0.1.38: `titulo` = the tab bar ("(L) ACHIEVEMENTS (R)  10/11"); the selected achievement's n/total is added to it.
-  void Mostrar(rex::system::AchievementManager& gerente, const std::string& titulo, uint64_t pulsados = 0) {
+  // 1.0.2: drawn in the panel (Marco: the window and the tabs are already there). The list (summary, progress bar, rows
+  // with the icon, name, score and description; left / right = a page) or the detail card (left / right = the previous /
+  // next achievement, B = back to the list).
+  void Mostrar(rex::system::AchievementManager& gerente, Marco& m, uint64_t pulsados = 0) {
     const auto catalogo = gerente.ListAchievements();
-    std::vector<std::string> lineas{titulo};
-    std::vector<rex::ui::IconoEnLinea> iconos;
-    std::string letreiro;
+    Lienzo& l = m.l;
+    const float s = m.s, font = m.font, small = m.small;
     if (catalogo.empty()) {
       detalle_ = false;
-      lineas.emplace_back("NO ACHIEVEMENTS LOADED");
-    } else if (detalle_) {
-      // Detail card: left / right = the previous / next achievement, B returns to the list.
-      const int total = int(catalogo.size());
+      l.Texto(m.ox + m.rpad * 1.6f, m.lista_y + (m.row_h - font) * 0.5f, "No achievements loaded", font, kTextoTenue);
+      m.Terminar({}, false, kTeclas);
+      return;
+    }
+    const int total = int(catalogo.size());
+    const float resumen_h = font * 2.2f;
+    const float arow = font * 2.9f;
+    const int por_pagina = std::max(1, int((m.lista_h - resumen_h) / arow + 0.01f));
+    std::string ayuda;
+    if (detalle_) {
       int pasos = 0;
       if (pulsados & kIzquierda) pasos = -1;
       if (pulsados & kDerecha) pasos = 1;
       fila_ = std::clamp(fila_ + pasos, 0, total - 1);
-      const auto& item = catalogo[size_t(fila_)];
-      const bool tiene = gerente.IsUnlocked(item.id);
-      lineas.push_back(fmt::format("ACHIEVEMENT {} OF {}", fila_ + 1, total));
-      // Lines 2-7: the 96x96 icon (columns 2-9) and, from column 11, the name in the big font (two lines each, up to two
-      // rows of 16 characters), then the state and the score. The big font leaves the line under it empty.
-      std::string sangria(11, ' ');
-      if (!tiene) sangria[2] = '\x02';
-      const auto nombre = EnvolverPalabras(TextoMenu(item.label, 64), 16, 2);
-      if (rex::ui::IconoCompartido icono = Icono(item.image_id, 96)) {
-        rex::ui::IconoEnLinea entrada;
-        entrada.linea = 2;
-        entrada.columna = 2;
-        entrada.filas = 6;
-        entrada.gris = !tiene;
-        entrada.icono = std::move(icono);
-        iconos.push_back(std::move(entrada));
-      }
-      for (size_t i = 0; i < 2; ++i) {
-        lineas.push_back(i < nombre.size() ? sangria + '\x03' + nombre[i] : sangria);
-        lineas.push_back(sangria);
-      }
-      lineas.push_back(sangria + fmt::format("{}  {} G", tiene ? "UNLOCKED" : "LOCKED", item.gamerscore));
-      lineas.emplace_back();
-      lineas.emplace_back();
-      const std::string_view descripcion = tiene ? item.description : item.unachieved_description;
-      for (const auto& fila : EnvolverPalabras(TextoMenu(descripcion, 400), 42, 6)) {
-        lineas.push_back(std::string(tiene ? " " : "\x02") + fila);
-      }
-      while (lineas.size() < 15) lineas.emplace_back();
-      lineas.emplace_back(kPieFicha);
-      letreiro = "B: BACK TO LIST";
     } else {
-      // Console style: each entry takes two lines, its icon (32x32, grey when locked) over both, the name and score on
-      // the first and the description in small type under it. The selected one's goes to the marquee too.
-      constexpr int kPorPagina = 6;
-      const int total = int(catalogo.size());
       int pasos = 0;
       if (pulsados & kArriba) pasos = -1;
       if (pulsados & kAbajo) pasos = 1;
-      if (pulsados & kIzquierda) pasos = -kPorPagina;
-      if (pulsados & kDerecha) pasos = kPorPagina;
+      if (pulsados & kIzquierda) pasos = -por_pagina;
+      if (pulsados & kDerecha) pasos = por_pagina;
       fila_ = std::clamp(fila_ + pasos, 0, total - 1);
-      if (pulsados & kBotonA) {
-        detalle_ = true;
-        Mostrar(gerente, titulo);
-        return;
-      }
-      int ganadas = 0;
-      uint32_t puntos = 0, maximo = 0;
-      for (const auto& item : catalogo) {
-        maximo += item.gamerscore;
-        if (gerente.IsUnlocked(item.id)) {
-          ++ganadas;
-          puntos += item.gamerscore;
-        }
-      }
-      lineas.push_back(fmt::format("{} OF {} UNLOCKED / {} OF {} G", ganadas, total, puntos, maximo));
-      const int inicio = fila_ / kPorPagina * kPorPagina;
-      for (int i = inicio; i < std::min(inicio + kPorPagina, total); ++i) {
-        const auto& item = catalogo[size_t(i)];
-        const bool tiene = gerente.IsUnlocked(item.id);
-        rex::ui::IconoCompartido icono = Icono(item.image_id);
-        // Columns 0-1: the cursor. Column 2 (under the icon): '\x02' dims the rest of a locked one. Columns 3-5: the
-        // icon, or + / - without one (the text-only layout). The name from column 6.
-        std::string linea = i == fila_ ? "> " : "  ";
-        linea += tiene ? ' ' : '\x02';
-        linea += icono ? "   " : (tiene ? " + " : " - ");
-        linea += fmt::format("{} {} G", TextoMenu(item.label, 30), item.gamerscore);
-        if (icono) {
-          rex::ui::IconoEnLinea entrada;
-          entrada.linea = uint32_t(lineas.size());
-          entrada.columna = 2;
-          entrada.filas = 2;
-          entrada.gris = !tiene;
-          entrada.icono = std::move(icono);
-          iconos.push_back(std::move(entrada));
-        }
-        lineas.push_back(std::move(linea));
-        // The description in the small font ('\x01') from column 6: two rows of ~76 characters.
-        const std::string_view descripcion = tiene ? item.description : item.unachieved_description;
-        lineas.push_back(std::string(tiene ? "      \x01" : "  \x02   \x01") + TextoMenu(descripcion, 148));
-      }
-      const auto& item = catalogo[size_t(fila_)];
-      const std::string_view descripcion = gerente.IsUnlocked(item.id) ? item.description : item.unachieved_description;
-      letreiro = "A: DETAILS  ";
-      letreiro += descripcion.empty() ? TextoMenu(item.label, 400)
-                                      : TextoMenu(fmt::format("{}: {}", item.label, descripcion), 400);
+      if (pulsados & kBotonA) detalle_ = true;
     }
-    if (!detalle_) lineas.emplace_back(kPieConquistas);
-    if (!catalogo.empty()) lineas[0] = TextoMenu(fmt::format("{}  {}/{}", titulo, fila_ + 1, int(catalogo.size())));
-    rex::ui::FijarLetreiro(std::move(letreiro));
-    rex::ui::FijarSuperposicionConIconos(std::move(lineas), std::move(iconos));
+    if (detalle_) {
+      const auto& item = catalogo[size_t(fila_)];
+      const bool tiene = gerente.IsUnlocked(item.id);
+      const float x = m.ox + m.rpad * 1.6f;
+      float y = m.lista_y + font * 0.5f;
+      l.Texto(x, y, fmt::format("Achievement {} of {}", fila_ + 1, total), small, kTextoTenue);
+      y += small * 1.8f;
+      const float lado = std::min(96.0f * s, m.lista_h * 0.45f);
+      if (rex::ui::IconoCompartido icono = Icono(item.image_id, 96)) {
+        l.Imagen(x, y, lado, icono->rgba, int(icono->ancho), int(icono->alto), !tiene);
+      } else {
+        l.Borde(x, y, lado, lado, kTenue, 2.0f * s, 6.0f * s);
+      }
+      const float tx = x + lado + font;
+      const float tw = m.ox + m.cw - m.rpad - tx;
+      const float grande = std::round(font * 1.25f);
+      float ty = y;
+      for (const std::string& ln : Envolver(item.label, grande, tw)) {
+        l.Texto(tx, ty, ln, grande, tiene ? kTexto : kTextoTenue);
+        ty += grande * 1.3f;
+      }
+      ty += font * 0.3f;
+      const float ew = l.Texto(tx, ty, tiene ? "Unlocked" : "Locked", font, tiene ? kAcento : kTextoTenue);
+      l.Texto(tx + ew + font, ty, fmt::format("{} G", item.gamerscore), font, tiene ? kTexto : kTextoTenue);
+      y = std::max(y + lado, ty + font) + font;
+      const std::string_view descripcion = tiene ? item.description : item.unachieved_description;
+      for (const std::string& ln : Envolver(descripcion, font, m.cw - 2.0f * m.rpad * 1.6f)) {
+        if (y + font > m.lista_y + m.lista_h) break;
+        l.Texto(x, y, ln, font, tiene ? kTexto : kTextoTenue);
+        y += font * 1.35f;
+      }
+      m.Terminar({}, false, kTeclasFicha);
+      return;
+    }
+    // The summary and the progress bar.
+    int ganadas = 0;
+    uint32_t puntos = 0, maximo = 0;
+    for (const auto& item : catalogo) {
+      maximo += item.gamerscore;
+      if (gerente.IsUnlocked(item.id)) {
+        ++ganadas;
+        puntos += item.gamerscore;
+      }
+    }
+    const float x = m.ox + m.rpad * 1.6f;
+    const float sy = m.lista_y + (resumen_h - font) * 0.35f;
+    const float rw = l.Texto(x, sy, fmt::format("{} of {} unlocked", ganadas, total), font, kTexto);
+    const std::string g = fmt::format("{} / {} G", puntos, maximo);
+    const float gw = painel::AnchoTexto(g, font);
+    l.Texto(m.ox + m.cw - m.rpad - gw, sy, g, font, kAcento);
+    const float bx = x + rw + font, bw = m.ox + m.cw - m.rpad - gw - font - bx;
+    if (bw > font * 2.0f) {
+      const float by = sy + font * 0.35f, bh = font * 0.35f;
+      l.Caja(bx, by, bw, bh, ConAlfa(kTenue, 0.5f), bh * 0.5f);
+      if (ganadas > 0) l.Caja(bx, by, bw * float(ganadas) / float(total), bh, kAcento, bh * 0.5f);
+    }
+    // The page of rows.
+    const int inicio = fila_ / por_pagina * por_pagina;
+    for (int i = inicio; i < std::min(inicio + por_pagina, total); ++i) {
+      const auto& item = catalogo[size_t(i)];
+      const bool tiene = gerente.IsUnlocked(item.id);
+      const bool es = i == fila_;
+      const float y = m.lista_y + resumen_h + float(i - inicio) * arow;
+      m.FondoFila(y, arow, es);
+      const float lado = arow * 0.72f;
+      const float ix = m.ox + m.rpad * 1.6f, iy = y + (arow - lado) * 0.5f;
+      if (rex::ui::IconoCompartido icono = Icono(item.image_id)) {
+        l.Imagen(ix, iy, lado, icono->rgba, int(icono->ancho), int(icono->alto), !tiene);
+      } else {
+        l.Borde(ix, iy, lado, lado, kTenue, 2.0f * s, 4.0f * s);
+      }
+      const float tx = ix + lado + font * 0.7f;
+      const std::string pts = fmt::format("{} G", item.gamerscore);
+      const float pw = painel::AnchoTexto(pts, font);
+      const float px = m.ox + m.cw - m.rpad - pw;
+      l.Texto(px, y + arow * 0.16f, pts, font, tiene ? kAcento : kTextoTenue);
+      l.Texto(tx, y + arow * 0.16f, Cortar(item.label, font, px - tx - font), font,
+              tiene ? kTexto : (es ? kTexto : kTextoTenue));
+      const std::string_view descripcion = tiene ? item.description : item.unachieved_description;
+      l.Texto(tx, y + arow * 0.16f + font * 1.25f, Cortar(std::string(descripcion), small, m.ox + m.cw - m.rpad - tx),
+              small, kTextoTenue);
+    }
+    const auto& item = catalogo[size_t(fila_)];
+    const std::string_view descripcion = gerente.IsUnlocked(item.id) ? item.description : item.unachieved_description;
+    ayuda = fmt::format("{} ({}/{})", descripcion.empty() ? std::string_view(item.label) : descripcion, fila_ + 1, total);
+    m.Terminar(ayuda, false, kTeclasConquistas);
   }
 
  private:
@@ -1356,13 +1666,6 @@ class MenuUnico {
     return p;
   }
 
-  // "(L) NAME (R)  tab/tabs": 28 columns at most (the longest tab name is LOGS AND DIAGNOSTICS). The font has no "<".
-  std::string Prefijo() const {
-    return fmt::format("(L) {} (R)  {}/{}", pestanas_[size_t(pestana_)].nombre, pestana_ + 1, pestanas_.size());
-  }
-  std::string Cabecera(int fila, int total) const {
-    return TextoMenu(total > 0 ? fmt::format("{}  {}/{}", Prefijo(), fila + 1, total) : Prefijo());
-  }
 
   void PulsarOpciones(Pestana& p, uint64_t pulsados) {
     const int cuantas = int(p.opciones.size());
@@ -1414,66 +1717,78 @@ class MenuUnico {
     return true;
   }
 
+  // 1.0.2: the whole menu drawn in Lost Planet 3's look (Marco): the tabs, then the tab's rows, help and buttons.
   void Mostrar(uint64_t pulsados = 0) {
     const Pestana& p = pestanas_[size_t(pestana_)];
-    std::vector<std::string> lineas;
-    std::string ayuda;
+    const auto [w, h] = Pantalla();
+    Marco m(w, h);
+    std::vector<std::string> nombres;
+    nombres.reserve(pestanas_.size());
+    for (const Pestana& q : pestanas_) nombres.push_back(Frase(q.nombre, false));
+    m.Pestanas(nombres, pestana_);
     if (p.tipo == TipoPestana::kConquistas) {
       rex::system::AchievementManager* gerente = LosDatos().conquistas;
-      if (gerente) conquistas_.Mostrar(*gerente, Prefijo(), pulsados);
+      if (gerente) {
+        conquistas_.Mostrar(*gerente, m, pulsados);
+      } else {
+        m.Terminar({}, false, kTeclas);
+      }
       return;
     }
+    std::string ayuda;
+    bool nota = false;
+    const char* teclas = kTeclas;
     if (p.tipo == TipoPestana::kPrincipal) {
-      lineas.push_back(Cabecera(rapido_.Seleccion(), rapido_.Total()));
-      rapido_.Cuerpo(lineas);
-      lineas.emplace_back(rapido_.FilaReinicio() ? kPieReinicio : kPie);
-      ayuda = ayuda_pestana_ ? std::string(p.ayuda) : rapido_.Ayuda();
+      m.Filas(rapido_.Vista(), rapido_.Seleccion());
+      nota = rapido_.FilaReinicio();
+      ayuda = ayuda_pestana_ ? Frase(p.ayuda, true) : AyudaVista(rapido_.Ayuda());
     } else if (en_pruebas_) {
+      teclas = kTeclasPruebas;
       const int total = int(pruebas_.size());
-      lineas.push_back(Cabecera(fila_pruebas_, total));
+      std::vector<FilaVista> filas;
+      for (const xmow::bench::Entrada& e : pruebas_) {
+        FilaVista f;
+        f.nombre = fmt::format("{}. {}", e.id, e.nombre);
+        f.valor = fmt::format("{:.0f} min{}{}", std::max(1.0, std::round(e.segundos / 60.0)), e.vivo ? ", live" : "",
+                              e.error.empty() ? "" : " !");
+        filas.push_back(std::move(f));
+      }
       if (!total) {
-        lineas.push_back(TextoMenu("  " + (error_pruebas_.empty() ? std::string("NO TESTS IN THE FILE") : error_pruebas_)));
-        ayuda = kAyudaPruebas;
+        FilaVista f;
+        f.nombre = error_pruebas_.empty() ? std::string("No tests in the file") : error_pruebas_;
+        filas.push_back(std::move(f));
+        ayuda = Frase(kAyudaPruebas, true);
       }
-      const int inicio = InicioVentana(fila_pruebas_, total, kVisibles);
-      for (int i = inicio; i < std::min(inicio + kVisibles, total); ++i) {
-        const xmow::bench::Entrada& e = pruebas_[size_t(i)];
-        lineas.push_back(TextoMenu(fmt::format("{}{} {} ({:.0f} MIN{}){}", i == fila_pruebas_ ? "> " : "  ", e.id, e.nombre,
-                                               std::max(1.0, std::round(e.segundos / 60.0)), e.vivo ? ", LIVE" : "",
-                                               e.error.empty() ? "" : " !")));
-      }
-      lineas.emplace_back(kPiePruebas);
+      m.Filas(filas, total ? fila_pruebas_ : -1);
       if (total) {
         const xmow::bench::Entrada& e = pruebas_[size_t(fila_pruebas_)];
-        ayuda = e.error.empty() ? (e.ayuda.empty() ? std::string(kAyudaPruebas) : TextoMenu(e.ayuda, 400))
-                                : TextoMenu("CANNOT RUN: " + e.error, 200);
+        ayuda = e.error.empty() ? (e.ayuda.empty() ? Frase(kAyudaPruebas, true) : e.ayuda) : "Cannot run: " + e.error;
       }
     } else {
       const int cuantas = int(p.opciones.size());
-      const int total = cuantas + (p.pruebas ? 1 : 0);  // + BENCH TESTS; no SAVE row (closing the menu saves)
-      const int inicio = InicioVentana(p.fila, total, kVisibles);
-      lineas.push_back(Cabecera(p.fila, total));
-      for (int i = inicio; i < std::min(inicio + kVisibles, total); ++i) {
-        const std::string cursor = i == p.fila ? "> " : "  ";
-        if (p.pruebas && i == cuantas) {
-          lineas.push_back(cursor + kFilaPruebas);
-        } else {
-          lineas.push_back(TextoMenu(cursor + LineaOpcion(*p.opciones[size_t(i)])));
-        }
+      std::vector<FilaVista> filas;
+      for (const AdvancedOption* o : p.opciones) filas.push_back(SepararLinea(LineaOpcion(*o)));
+      if (p.pruebas) {
+        FilaVista f;
+        f.nombre = "Bench tests";
+        f.valor = ">";
+        filas.push_back(std::move(f));
       }
+      const int total = int(filas.size());
+      m.Filas(filas, p.fila);
       const bool es_pruebas_fila = p.pruebas && p.fila == cuantas;
-      lineas.emplace_back(!es_pruebas_fila && total > 0 && p.opciones[size_t(p.fila)]->restart ? kPieReinicio : kPie);
+      nota = !es_pruebas_fila && total > 0 && p.fila < cuantas && p.opciones[size_t(p.fila)]->restart;
       if (ayuda_pestana_) {
-        ayuda = p.ayuda;
+        ayuda = Frase(p.ayuda, true);
       } else if (es_pruebas_fila) {
-        ayuda = kAyudaPruebas;
+        ayuda = Frase(kAyudaPruebas, true);
       } else if (total > 0) {
-        ayuda = AyudaOpcion(*p.opciones[size_t(p.fila)]);
+        ayuda = AyudaVista(AyudaOpcion(*p.opciones[size_t(p.fila)]));
       }
     }
-    if (!aviso_.empty()) ayuda = aviso_;  // a notice (test stopped, write failed) until the next move
-    rex::ui::FijarSuperposicion(std::move(lineas));
-    rex::ui::FijarLetreiro(std::move(ayuda));
+    const bool hay_aviso = !aviso_.empty();
+    if (hay_aviso) ayuda = Frase(aviso_, true);  // a notice (test stopped, write failed) until the next move
+    m.Terminar(ayuda, nota, teclas, hay_aviso ? kPendiente : kTextoTenue);
   }
 
   std::vector<Pestana> pestanas_;
@@ -1489,29 +1804,31 @@ class MenuUnico {
   std::string error_pruebas_;
 };
 
-// The unlock toast (menu closed, top right, ~4 s): the icon over the first two lines (columns 0-2), the header and the
-// name beside it, the description in small type under them. Without an icon, the same text from column 0.
-void AvisoConquista(const rex::system::AchievementInfo& item) {
-  rex::ui::IconoEnLinea aviso;
-  aviso.linea = 0;
-  aviso.columna = 0;
-  aviso.filas = 2;
-  aviso.icono = Icono(item.image_id);
-  const std::string sangria = aviso.icono ? "   " : "";
-  std::vector<std::string> lineas{sangria + fmt::format("ACHIEVEMENT UNLOCKED  {} G", item.gamerscore),
-                                  sangria + TextoMenu(item.label, kColumnas - sangria.size())};
-  if (!item.description.empty()) {
-    // Two small rows as wide as the box (two small characters per column), broken at a space.
-    const size_t columnas = std::max(lineas[0].size(), lineas[1].size());
-    const size_t ancho = std::max<size_t>(24, (columnas - sangria.size()) * 2);
-    std::string texto = TextoMenu(item.description, ancho * 2);
-    if (texto.size() > ancho) {
-      const size_t espacio = texto.rfind(' ', ancho);
-      if (espacio != std::string::npos && espacio > 0) texto[espacio] = '\n';
-    }
-    lineas.push_back(sangria + "\x01" + texto);
+// 1.0.2: the unlock toast (menu closed, top right, 4 s) in the menu's look: the icon, "ACHIEVEMENT UNLOCKED   N G", the
+// name and the description, in a small rounded panel the presenter clears by itself (rex::ui::FijarPainel `ms`).
+void AvisoConquista(const rex::system::AchievementInfo& item, bool menu_abierto) {
+  const auto [W, H] = Pantalla();
+  const float s = float(H) / 720.0f;
+  const float font = std::round(22.0f * s), small = std::round(18.0f * s);
+  const float w = std::min(float(W) * 0.42f, font * 24.0f), h = font * 3.6f;
+  Lienzo l{static_cast<uint32_t>(w), static_cast<uint32_t>(h)};
+  l.Caja(0, 0, w, h, ConAlfa(kNegro, 0.90f), 8.0f * s);
+  l.Borde(0, 0, w, h, kAcento, 2.0f * s, 8.0f * s);
+  const float pad = font * 0.5f, lado = h - 2.0f * pad;
+  float tx = pad;
+  if (rex::ui::IconoCompartido icono = Icono(item.image_id)) {
+    l.Imagen(pad, pad, lado, icono->rgba, int(icono->ancho), int(icono->alto), false);
+    tx = pad * 2.0f + lado;
   }
-  rex::ui::AvisarSuperposicionConIcono(std::move(lineas), std::move(aviso));
+  const float tw = w - tx - pad;
+  l.Texto(tx, pad, Cortar(fmt::format("ACHIEVEMENT UNLOCKED   {} G", item.gamerscore), small, tw), small, kAcento);
+  l.Texto(tx, pad + small * 1.3f, Cortar(item.label, font, tw), font, kTexto);
+  if (!item.description.empty()) {
+    l.Texto(tx, pad + small * 1.3f + font * 1.25f, Cortar(item.description, small, tw), small, kTextoTenue);
+  }
+  if (!menu_abierto) {  // the open menu owns the panel (the list shows the new unlock)
+    rex::ui::FijarPainel(l.Rgba(), uint32_t(w), uint32_t(h), int32_t(float(W) - w - font), int32_t(font), 4000);
+  }
   REXLOG_INFO("[xmow menu] achievement unlocked: {} {}", item.id, item.label);
 }
 
@@ -1543,8 +1860,7 @@ void Cerrar(Estado& e) {
     const bool ok = GuardarTodo();
     XMOW_LOG_CONTEXTO("[xmow menu] saved on close ({})", ok ? "ok" : "FAILED");
   }
-  rex::ui::FijarSuperposicion({});
-  rex::ui::FijarLetreiro({});
+  rex::ui::FijarPainel({}, 0, 0, 0, 0);
   XMOW_LOG_CONTEXTO("[xmow menu] closed");
 }
 
@@ -1625,7 +1941,7 @@ void Instalar(const std::filesystem::path& config, rex::system::AchievementManag
       d.oyente = conquistas->RegisterNotificationCallback([](const rex::system::AchievementEvent& evento) {
         Estado& estado = ElEstado();
         std::lock_guard<std::mutex> candado(estado.candado);
-        if (estado.instalado) AvisoConquista(evento.achievement);
+        if (estado.instalado) AvisoConquista(evento.achievement, estado.abierto);
       });
     }
     d.claves.clear();
@@ -1674,6 +1990,7 @@ void Desinstalar() {
   // Outside the menu's lock: the manager may be dispatching the toast listener (which takes it) right now.
   if (gerente && oyente) gerente->UnregisterCallback(oyente);
   rex::ui::AvisarSuperposicion({});
+  rex::ui::FijarPainel({}, 0, 0, 0, 0);
 }
 
 }  // namespace gow2::menu

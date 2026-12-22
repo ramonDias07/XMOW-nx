@@ -6,7 +6,7 @@ What it makes
   <output>\switch\XMOW\xmow_shaders.dslib        (270 MB)
   <output>\switch\XMOW\shadercache_dksh.bin      (570 MB)
   <output>\switch\XMOW\shadercache_dksh_fix.bin  (78 KB)
-  <output>\switch\XMOW\shadercache_dksh_vs.bin   (7 MB)
+  <output>\switch\XMOW\shadercache_dksh_vs.bin   (13 MB)
 Every file is checked against the SHA-256 of the release; the tool stops with an error if one differs.
 
 You need

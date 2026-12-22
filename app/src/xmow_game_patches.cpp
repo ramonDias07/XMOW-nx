@@ -33,9 +33,9 @@ extern "C" int XmowGamePatch(int id) {
 //   3  Mesh detail: the static mesh LOD pick compares LODDistanceFactor^2 * DistSq * g_xmow_lod_k2 against each LOD's
 //      [MinDrawDistanceSq, MaxDrawDistanceSq). k2 = (xmow_detalhe_malha / 100)^2: 150 = every static mesh takes the
 //      LOD it would have at 1.5x the distance (fewer triangles; fewer draws where the low LOD has fewer sections).
-REXCVAR_DEFINE_INT32(xmow_distancia_corte, 50, "XMOW",  // 0.1.30: default 75 (test 36: 75 and 50 near the same)
+REXCVAR_DEFINE_INT32(xmow_distancia_corte, 100, "XMOW",  // 1.1.0: default 100 (below it, far objects vanish: black laboratory background)
                      "View distance, in % of the game's: primitives with a cull distance (MaxDrawDistance) disappear at "
-                     "this share of it (100 = the game, 75 = the default since 0.1.30, 50). Primitives without one are not "
+                     "this share of it (100 = the game, the default; 75, 50). Primitives without one are not "
                      "touched. Live")
     .range(25, 100);
 REXCVAR_DEFINE_INT32(xmow_detalhe_malha, 100, "XMOW",
