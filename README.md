@@ -135,10 +135,10 @@ seguinte, que é o que precisamos para corrigir:
 
 ## Estado do port
 
-Versão atual: **1.0** (build 0.1.39) ([release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0), testada no Switch
+Versão atual: **1.1** (build 1.1.0) ([release](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.1), testada no Switch
 físico). Mudanças desde a 0.1.16 em [release-v0.1.34f.md](docs/release-v0.1.34f.md); depois disso, nas notas das
 releases [v0.1.34s](https://github.com/ramonDias07/XMOW-nx/releases/tag/v0.1.34s) e
-[v1.0](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0). A atualização de 04/12 só acrescenta o
+[v1.0](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.0) e [v1.1](https://github.com/ramonDias07/XMOW-nx/releases/tag/v1.1). A atualização de 04/12 da 1.0 só acrescentou o
 `achievements/names.toml` (em `/switch/XMOW/xmow/achievements/`).
 
 | Área | Estado |
