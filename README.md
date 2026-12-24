@@ -81,6 +81,17 @@ release). O jogo não vem incluído.
 O idioma segue o do console, como no Xbox 360 (o disco tem inglês, francês, espanhol e italiano; os outros ficam em
 inglês). SETTINGS > LANGUAGE escolhe outro, depois de reiniciar o jogo.
 
+### ⚡ Quer mais desempenho? Use o boost automático
+
+Aperte `+` ou `−` para abrir o menu do port. Os boosts só ligam quando o jogo pesa e desligam sozinhos.
+
+| Opção | Padrão | Até |
+| --- | --- | --- |
+| CPU BOOST | 1428 MHz | 1785 MHz |
+| GPU BOOST | desligado | 768 MHz |
+
+Valores maiores gastam mais bateria e esquentam mais o console.
+
 ### Novidades da 1.1 (build 1.1.0)
 
 - **Nevoeiro do laboratório corrigido:** caixas pretas que podiam aparecer na tela vinham do nevoeiro sendo desenhado com dois tamanhos diferentes. O nevoeiro continua como estava.
@@ -103,10 +114,10 @@ inglês). SETTINGS > LANGUAGE escolhe outro, depois de reiniciar o jogo.
   dock, interna e de saída, resolução dinâmica), vibração, layout de botões do Xbox, mudo, upscaler, nitidez, sombras,
   detalhe, distância de visão, iluminação, névoa, contador de FPS, os boosts e RESTORE DEFAULTS (volta às configurações
   desta release; aperte A duas vezes).
-- **CPU BOOST e GPU BOOST vêm na própria build** (antes eram um download à parte), em SETTINGS: quando o fps cai, a CPU
-  e a GPU sobem até o teto escolhido e voltam depois.
+- **CPU BOOST e GPU BOOST vêm na própria build** (antes eram um download à parte), em SETTINGS: quando o processador chega ao limite, o clock
+  dele sobe até o teto escolhido e volta depois.
 
-> **Aviso de overclock:** com CPU BOOST / GPU BOOST ligados, o port sobe os clocks de CPU e GPU enquanto o fps cai e os
+> **Aviso de overclock:** com CPU BOOST / GPU BOOST ligados, o port sobe os clocks de CPU e GPU enquanto o processador está no limite e os
 > devolve depois e quando o jogo fecha. Todos os tetos estão dentro das tabelas de clock do próprio console. Clocks mais
 > altos significam mais calor e gasto de bateria. Use por sua conta e risco: o autor não se responsabiliza por nenhum
 > dano. Desligue os dois em SETTINGS se preferir os clocks de fábrica.
@@ -226,6 +237,17 @@ English); SETTINGS > LANGUAGE picks another one after a restart.
 **About "1.0":** from now on updates are mainly fixes for bugs that turn up, or a new build if a big performance gain
 appears. It is not an "official game release" label.
 
+### ⚡ Want more performance? Use the auto boost
+
+Press `+` or `−` to open the port menu. The boosts only turn on when the game is heavy, then turn off by themselves.
+
+| Option | Default | Up to |
+| --- | --- | --- |
+| CPU BOOST | 1428 MHz | 1785 MHz |
+| GPU BOOST | OFF | 768 MHz |
+
+Higher values use more battery and make the console warmer.
+
 **New in 1.1 (build 1.1.0):**
 - **Lab fog fixed:** black boxes that could appear on screen came from fog being drawn with two different sizes. Fog remains as it was.
 - **New play profile (PGO):** from six longer play sessions.
@@ -247,7 +269,7 @@ appears. It is not an "official game release" label.
   detail, view distance, lighting, fog, FPS counter, the boosts and RESTORE DEFAULTS (press A twice).
 - CPU BOOST and GPU BOOST are now part of the build (they were a separate download), in SETTINGS.
 
-> **Overclock notice:** with CPU BOOST / GPU BOOST on, the port raises the CPU and GPU clocks while the frame rate drops
+> **Overclock notice:** with CPU BOOST / GPU BOOST on, the port raises the CPU and GPU clocks while that processor is at its limit
 > and gives them back afterwards and when the game closes. All ceilings are within the console's own clock tables. Higher
 > clocks mean more heat and battery use. Use at your own risk: the author is not responsible for any damage. Turn both OFF
 > in SETTINGS if you prefer stock clocks.
